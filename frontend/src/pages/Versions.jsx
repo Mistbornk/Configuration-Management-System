@@ -1,0 +1,662 @@
+import { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Box,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Database,
+  FolderTree,
+  GitPullRequest,
+  Layers,
+  Search,
+  Shield,
+  ShieldAlert,
+  Undo2,
+  X,
+} from 'lucide-react';
+import { Badge, Card, SectionHeader } from '../components/ui/index.js';
+import { auditSessions, activitySummary, findSessionById } from '../data/audits.js';
+import { PAGES } from '../data/navigation.js';
+
+const TYPE_META = {
+  cr: {
+    plainLabel: 'Approved change',
+    icon: GitPullRequest,
+    tone: 'indigo',
+    badge: 'blue',
+    oneLine: 'Went through the change-request approval flow.',
+  },
+  direct: {
+    plainLabel: 'Direct edit',
+    icon: ShieldAlert,
+    tone: 'rose',
+    badge: 'red',
+    oneLine: 'Someone edited the value without filing a change request.',
+  },
+  rollback: {
+    plainLabel: 'Rollback',
+    icon: Undo2,
+    tone: 'amber',
+    badge: 'orange',
+    oneLine: 'Reverted a previous change.',
+  },
+  system: {
+    plainLabel: 'Automated',
+    icon: Shield,
+    tone: 'emerald',
+    badge: 'green',
+    oneLine: 'Scheduled or bot-triggered (e.g. secret rotation).',
+  },
+};
+
+const TYPE_FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'cr', label: 'Approved' },
+  { id: 'direct', label: 'Direct edit' },
+  { id: 'rollback', label: 'Rollback' },
+  { id: 'system', label: 'Automated' },
+];
+
+export function Versions({ onNavigate }) {
+  const [query, setQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [selectedId, setSelectedId] = useState(auditSessions[0].id);
+  const [detailsOpen, setDetailsOpen] = useState(true);
+
+  const summary = useMemo(() => activitySummary(auditSessions, 24), []);
+
+  const sessions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return auditSessions.filter((s) => {
+      if (typeFilter !== 'all' && s.type !== typeFilter) return false;
+      if (!q) return true;
+      const hay = [
+        s.title,
+        s.summary,
+        s.actor.name,
+        s.crId ?? '',
+        ...s.changes.map(
+          (c) => `${c.key} ${c.project} ${c.site ?? ''} ${c.env ?? ''} ${c.before} ${c.after}`,
+        ),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [query, typeFilter]);
+
+  const selected = findSessionById(selectedId) ?? sessions[0] ?? auditSessions[0];
+
+  return (
+    <div className="space-y-5">
+      <SectionHeader
+        title="Versions / Audit"
+        description="Every config change — click a row to see the diff and roll back."
+      />
+
+      <ActivitySummaryLine counts={summary.counts} withinHours={summary.withinHours} />
+
+      <FilterRow
+        query={query}
+        setQuery={setQuery}
+        typeFilter={typeFilter}
+        setTypeFilter={setTypeFilter}
+        resultCount={sessions.length}
+      />
+
+      {detailsOpen ? (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+          <div className="xl:col-span-7">
+            <Timeline
+              sessions={sessions}
+              selectedId={selected?.id}
+              onSelect={(id) => {
+                setSelectedId(id);
+                setDetailsOpen(true);
+              }}
+              detailsOpen={detailsOpen}
+              onToggleDetails={() => setDetailsOpen((o) => !o)}
+            />
+          </div>
+          <div className="xl:col-span-5">
+            <Inspector
+              session={selected}
+              onNavigate={onNavigate}
+              onClose={() => setDetailsOpen(false)}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="mx-auto max-w-3xl">
+          <Timeline
+            sessions={sessions}
+            selectedId={selected?.id}
+            onSelect={(id) => {
+              setSelectedId(id);
+              setDetailsOpen(true);
+            }}
+            detailsOpen={detailsOpen}
+            onToggleDetails={() => setDetailsOpen((o) => !o)}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ActivitySummaryLine({ counts, withinHours }) {
+  if (counts.total === 0) {
+    return (
+      <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-500">
+        No changes in the last {withinHours}h.
+      </div>
+    );
+  }
+
+  const chips = [
+    counts.cr > 0 && { k: 'cr', n: counts.cr, label: 'approved', tone: 'text-blue-700' },
+    counts.direct > 0 && {
+      k: 'direct',
+      n: counts.direct,
+      label: 'direct',
+      tone: 'text-rose-700',
+    },
+    counts.rollback > 0 && {
+      k: 'rb',
+      n: counts.rollback,
+      label: 'rollback',
+      tone: 'text-amber-700',
+    },
+    counts.system > 0 && {
+      k: 'sys',
+      n: counts.system,
+      label: 'auto',
+      tone: 'text-emerald-700',
+    },
+    counts.pending > 0 && {
+      k: 'pend',
+      n: counts.pending,
+      label: 'pending',
+      tone: 'text-amber-700',
+    },
+  ].filter(Boolean);
+
+  return (
+    <div className="flex items-center gap-3 px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs">
+      <Clock size={13} className="text-slate-400 shrink-0" />
+      <span className="text-slate-500">Last {withinHours}h</span>
+      <span className="font-semibold text-slate-900">{counts.total}</span>
+      <div className="flex items-center gap-2 flex-wrap">
+        {chips.map((c) => (
+          <span key={c.k} className={c.tone}>
+            <b>{c.n}</b> {c.label}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FilterRow({ query, setQuery, typeFilter, setTypeFilter, resultCount }) {
+  return (
+    <Card className="p-3 bg-slate-50/50">
+      <div className="flex flex-wrap gap-3 items-center">
+        <div className="relative w-full sm:w-80 shrink-0">
+          <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            type="text"
+            placeholder="Search a person, key, project, or CR..."
+            className="w-full pl-9 pr-4 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 bg-white"
+          />
+        </div>
+        <div className="flex items-center gap-1 p-0.5 rounded-lg bg-white border border-slate-200">
+          {TYPE_FILTERS.map((f) => (
+            <button
+              key={f.id}
+              onClick={() => setTypeFilter(f.id)}
+              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                typeFilter === f.id
+                  ? 'bg-indigo-600 text-white'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <span className="text-[11px] text-slate-400 ml-auto">
+          {resultCount} row{resultCount === 1 ? '' : 's'}
+        </span>
+      </div>
+    </Card>
+  );
+}
+
+function Timeline({ sessions, selectedId, onSelect, detailsOpen, onToggleDetails }) {
+  if (sessions.length === 0) {
+    return (
+      <Card className="p-8 text-center text-sm text-slate-500">
+        No changes match these filters.
+      </Card>
+    );
+  }
+
+  return (
+    <Card className="p-3">
+      <div className="px-2 pt-1 pb-2 flex items-center justify-between">
+        <p className="text-[11px] font-bold text-slate-600 uppercase tracking-widest">
+          Change history
+        </p>
+        <button
+          onClick={onToggleDetails}
+          className="text-[10px] text-slate-400 hover:text-indigo-600 transition-colors"
+        >
+          {detailsOpen ? 'Hide details →' : '← Show details'}
+        </button>
+      </div>
+      <div className="relative">
+        <div className="absolute left-5 top-4 bottom-4 w-px bg-slate-200" />
+        <div className="space-y-1">
+          {sessions.map((s, idx) => (
+            <TimelineRow
+              key={s.id}
+              session={s}
+              selected={s.id === selectedId}
+              onSelect={() => onSelect(s.id)}
+              showDateHeader={
+                idx === 0 || s.time.slice(0, 10) !== sessions[idx - 1].time.slice(0, 10)
+              }
+            />
+          ))}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function TimelineRow({ session, selected, onSelect, showDateHeader }) {
+  const meta = TYPE_META[session.type];
+  const Icon = meta.icon;
+  const [datePart, timePart] = session.time.split(' ');
+  const scopes = new Set(
+    session.changes.map((c) =>
+      c.site && c.env ? `${c.project} / ${c.site} / ${c.env}` : c.project,
+    ),
+  );
+  const scopeText =
+    scopes.size === 1
+      ? [...scopes][0]
+      : `${scopes.size} different scopes`;
+
+  return (
+    <>
+      {showDateHeader ? (
+        <div className="pl-12 pt-3 pb-1">
+          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+            {datePart}
+          </p>
+        </div>
+      ) : null}
+      <button
+        onClick={onSelect}
+        className={`w-full text-left flex gap-3 px-2 py-2.5 rounded-lg transition-colors ${
+          selected ? 'bg-indigo-50 ring-1 ring-indigo-200' : 'hover:bg-slate-50'
+        }`}
+      >
+        <div className="relative shrink-0">
+          <div
+            className={`w-7 h-7 rounded-full flex items-center justify-center border-2 bg-white ${
+              {
+                indigo: 'border-indigo-300 text-indigo-600',
+                rose: 'border-rose-300 text-rose-600',
+                amber: 'border-amber-300 text-amber-600',
+                emerald: 'border-emerald-300 text-emerald-600',
+              }[meta.tone]
+            }`}
+          >
+            <Icon size={13} />
+          </div>
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[11px] font-mono text-slate-500">{timePart}</span>
+            <Badge variant={meta.badge}>{meta.plainLabel}</Badge>
+            {session.status === 'pending' ? (
+              <Badge variant="amber">Not yet deployed</Badge>
+            ) : null}
+            {session.stillApplied === false && session.status === 'deployed' ? (
+              <Badge variant="neutral">Overwritten since</Badge>
+            ) : null}
+          </div>
+          <p className="text-sm font-semibold text-slate-900 mt-1 truncate">
+            {session.title}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+            by <span className="font-medium text-slate-700">{session.actor.name}</span>
+            <span className="text-slate-300"> · </span>
+            {session.changes.length} key{session.changes.length === 1 ? '' : 's'} changed on{' '}
+            <span className="text-slate-600">{scopeText}</span>
+          </p>
+        </div>
+        <ChevronRight
+          size={14}
+          className={`mt-1 shrink-0 ${selected ? 'text-indigo-500' : 'text-slate-300'}`}
+        />
+      </button>
+    </>
+  );
+}
+
+function Inspector({ session, onNavigate, onClose }) {
+  if (!session) return null;
+  const meta = TYPE_META[session.type];
+
+  return (
+    <Card className="sticky top-0 overflow-hidden">
+      <div className="px-5 py-2.5 border-b border-slate-100 bg-indigo-50/40 flex items-center gap-2">
+        <ChevronRight size={13} className="text-indigo-400" />
+        <p className="text-[11px] font-bold text-indigo-700 uppercase tracking-widest">
+          Selected change · details
+        </p>
+        <button
+          onClick={onClose}
+          title="Hide details panel"
+          className="ml-auto p-1 rounded-md text-indigo-400 hover:bg-indigo-100 hover:text-indigo-700 transition-colors"
+        >
+          <X size={14} />
+        </button>
+      </div>
+      <div className="p-5 space-y-4">
+        <StorySection session={session} meta={meta} />
+
+        {session.type === 'direct' ? <DirectEditWarning session={session} /> : null}
+
+        <Section label="Why">
+          <WhyBlock session={session} onNavigate={onNavigate} />
+        </Section>
+
+        <Section
+          label={`Changes (${session.changes.length})`}
+        >
+          <div className="space-y-2">
+            {session.changes.map((c, i) => (
+              <ChangeDiffCard key={`${c.key}-${i}`} change={c} />
+            ))}
+          </div>
+        </Section>
+
+        <Section label="Status">
+          <LiveStatusBlock session={session} />
+        </Section>
+
+        <ActionsBlock session={session} onNavigate={onNavigate} />
+      </div>
+    </Card>
+  );
+}
+
+function StorySection({ session, meta }) {
+  const Icon = meta.icon;
+  const scopes = new Set(
+    session.changes.map((c) =>
+      c.site && c.env ? `${c.project} / ${c.site} / ${c.env}` : c.project,
+    ),
+  );
+  const scopeText = scopes.size === 1 ? [...scopes][0] : `${scopes.size} scopes`;
+
+  return (
+    <div className="flex items-start gap-3 pb-4 border-b border-slate-100">
+      <div
+        className={`p-2 rounded-lg shrink-0 ${
+          {
+            indigo: 'bg-indigo-600 text-white',
+            rose: 'bg-rose-600 text-white',
+            amber: 'bg-amber-600 text-white',
+            emerald: 'bg-emerald-600 text-white',
+          }[meta.tone]
+        }`}
+      >
+        <Icon size={16} />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Badge variant={meta.badge}>{meta.plainLabel}</Badge>
+          <span className="text-[11px] font-mono text-slate-400">{session.time}</span>
+        </div>
+        <p className="text-sm text-slate-800 leading-snug mt-1.5">
+          <b>{session.actor.name}</b> changed{' '}
+          <b>{session.changes.length}</b> key{session.changes.length === 1 ? '' : 's'} on{' '}
+          <span className="text-slate-600">{scopeText}</span>.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function DirectEditWarning({ session }) {
+  return (
+    <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 flex gap-2 text-xs text-rose-900">
+      <ShieldAlert className="text-rose-600 shrink-0 mt-0.5" size={13} />
+      <p>
+        <b>Skipped approval</b>
+        {session.incidentRef ? (
+          <>
+            {' '}
+            during <span className="font-mono">{session.incidentRef}</span>. File a
+            retroactive CR.
+          </>
+        ) : (
+          '. Review whether this was justified.'
+        )}
+      </p>
+    </div>
+  );
+}
+
+function Section({ label, children }) {
+  return (
+    <section>
+      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5">
+        {label}
+      </p>
+      {children}
+    </section>
+  );
+}
+
+function WhyBlock({ session, onNavigate }) {
+  return (
+    <div className="text-xs space-y-1.5">
+      <p className="text-slate-700 leading-snug">{session.summary}</p>
+      <div className="flex items-center gap-2 flex-wrap text-[11px]">
+        {session.crId ? (
+          <button
+            onClick={() => onNavigate?.(PAGES.REQUESTS)}
+            className="font-mono text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1"
+          >
+            <GitPullRequest size={11} />
+            {session.crId}
+            <ArrowRight size={10} />
+          </button>
+        ) : (
+          <span className="text-rose-600 font-medium inline-flex items-center gap-1">
+            <AlertTriangle size={11} /> No CR
+          </span>
+        )}
+        {session.approvers.length > 0 ? (
+          <>
+            <span className="text-slate-300">·</span>
+            <span className="text-slate-500">by {session.approvers.join(', ')}</span>
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function LiveStatusBlock({ session }) {
+  if (session.status === 'pending') {
+    return (
+      <StatusCard tone="amber" icon={Clock} text="Not yet deployed" />
+    );
+  }
+  if (session.stillApplied === false) {
+    const why = session.supersededBy
+      ? `Overwritten by ${session.supersededBy}`
+      : session.revertedBySessionId
+      ? `Rolled back by ${session.revertedBySessionId}`
+      : 'Overwritten since';
+    return <StatusCard tone="slate" icon={AlertTriangle} text={`Not live — ${why}`} />;
+  }
+  return (
+    <StatusCard
+      tone="emerald"
+      icon={CheckCircle2}
+      text={`Live${session.deployedAt ? ` · deployed ${session.deployedAt}` : ''}`}
+    />
+  );
+}
+
+function StatusCard({ tone, icon: Icon, text }) {
+  const toneClass = {
+    emerald: 'bg-emerald-50 border-emerald-100 text-emerald-900',
+    amber: 'bg-amber-50 border-amber-100 text-amber-900',
+    slate: 'bg-slate-50 border-slate-200 text-slate-700',
+  }[tone];
+  return (
+    <div className={`rounded-md border px-2.5 py-1.5 flex items-center gap-2 ${toneClass}`}>
+      <Icon size={12} className="shrink-0" />
+      <p className="text-xs font-medium">{text}</p>
+    </div>
+  );
+}
+
+function ActionsBlock({ session, onNavigate }) {
+  const isRollback = session.type === 'rollback';
+  const cannotRollback =
+    session.status === 'pending' || !session.rollbackTarget || isRollback;
+  const staleWarn = session.stillApplied === false && session.status === 'deployed';
+
+  const rollbackTip = cannotRollback
+    ? isRollback
+      ? 'Already a rollback'
+      : session.status === 'pending'
+      ? 'Not deployed yet'
+      : 'No target'
+    : staleWarn
+    ? 'Restores stale values'
+    : '';
+
+  return (
+    <div className="pt-1 flex gap-2">
+      <button
+        disabled={cannotRollback}
+        title={rollbackTip}
+        className={`flex-1 py-2 rounded-md text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+          staleWarn && !cannotRollback
+            ? 'bg-amber-600 text-white hover:bg-amber-700'
+            : 'bg-indigo-600 text-white hover:bg-indigo-700'
+        } disabled:opacity-40 disabled:cursor-not-allowed`}
+      >
+        <Undo2 size={12} /> Roll back
+      </button>
+      <button
+        disabled={!session.crId}
+        onClick={() => session.crId && onNavigate?.(PAGES.REQUESTS)}
+        className="flex-1 py-2 rounded-md text-xs font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+      >
+        <GitPullRequest size={12} /> Open CR
+      </button>
+    </div>
+  );
+}
+
+function ChangeDiffCard({ change }) {
+  const hasScope = change.site || change.env;
+  const layerChanged = change.layerBefore !== change.layerAfter;
+
+  return (
+    <div className="rounded-lg border border-slate-200 overflow-hidden">
+      <div className="px-3 py-2 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2 min-w-0">
+          <Box size={12} className="text-slate-400 shrink-0" />
+          <span className="font-mono text-xs font-bold text-slate-900 truncate">
+            {change.key}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
+          <FolderTree size={10} />
+          <span className="font-medium">{change.project}</span>
+          {hasScope ? (
+            <>
+              <span className="text-slate-300">/</span>
+              <Database size={10} />
+              <span>{change.site ?? 'any site'}</span>
+              <span className="text-slate-300">/</span>
+              <Layers size={10} />
+              <span
+                className={change.env === 'Production' ? 'text-emerald-700 font-semibold' : ''}
+              >
+                {change.env ?? 'any env'}
+              </span>
+            </>
+          ) : (
+            <span className="italic">template default (cascades to projects)</span>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 divide-x divide-slate-100">
+        <DiffCell
+          label="Before"
+          value={change.before}
+          version={change.versionFrom}
+          tone="rose"
+        />
+        <DiffCell
+          label="After"
+          value={change.after}
+          version={change.versionTo}
+          tone="emerald"
+        />
+      </div>
+
+      {layerChanged || change.cascade ? (
+        <div className="px-3 py-1 bg-amber-50/50 border-t border-amber-100 text-[10px] text-amber-800 flex items-center gap-1.5">
+          <AlertTriangle size={10} />
+          {layerChanged ? (
+            <span>
+              Layer: <b>{change.layerBefore}</b> → <b>{change.layerAfter}</b>
+            </span>
+          ) : (
+            <span>{change.cascade}</span>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function DiffCell({ label, value, version, tone }) {
+  const toneClass = {
+    rose: 'bg-rose-50/40 text-rose-900',
+    emerald: 'bg-emerald-50/40 text-emerald-900',
+  }[tone];
+  return (
+    <div className={`px-3 py-2.5 ${toneClass}`}>
+      <div className="flex items-center justify-between">
+        <p className="text-[10px] font-bold uppercase tracking-widest opacity-70">{label}</p>
+        {version ? (
+          <span className="text-[10px] font-mono opacity-60">{version}</span>
+        ) : (
+          <span className="text-[10px] opacity-50">—</span>
+        )}
+      </div>
+      <p className="font-mono text-xs mt-1 break-all">{value || '—'}</p>
+    </div>
+  );
+}
