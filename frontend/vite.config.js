@@ -7,6 +7,6 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
-    setupFiles: './tests/frontend/setup.js',
+    setupFiles: './tests/setup.js',
   },
 });
