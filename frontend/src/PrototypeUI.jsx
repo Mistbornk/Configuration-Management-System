@@ -84,6 +84,13 @@ export default function PrototypeUI() {
     );
   };
 
+  const handleImportSubmit = ({ fileName, format, keyCount, scope }) => {
+    const crId = `CR-${Math.floor(Math.random() * 900) + 200}`;
+    setNotification(
+      `${crId} created — imported ${keyCount} key${keyCount === 1 ? '' : 's'} from ${fileName} (${format}) to ${scope.project} / ${scope.site} / ${scope.env}.`,
+    );
+  };
+
   return (
     <div className="flex h-screen bg-white text-slate-900 font-sans selection:bg-indigo-100 selection:text-indigo-900 overflow-hidden">
       <Sidebar activePage={activePage} onNavigate={navigate} />
@@ -114,6 +121,7 @@ export default function PrototypeUI() {
                 onOpenRequests={openRequests}
                 onOpenImpact={openImpact}
                 onProposeChange={openPropose}
+                onImportSubmit={handleImportSubmit}
                 selectedConfig={selectedConfig}
                 requestsFilter={requestsFilter}
                 projects={projects}
@@ -121,6 +129,7 @@ export default function PrototypeUI() {
                 templates={templates}
                 setTemplates={setTemplates}
                 setNotification={setNotification}
+                globalScope={globalScope}
               />
             </motion.div>
           </AnimatePresence>
@@ -153,6 +162,7 @@ function PageRouter({
   onOpenRequests,
   onOpenImpact,
   onProposeChange,
+  onImportSubmit,
   selectedConfig,
   requestsFilter,
   projects,
@@ -160,6 +170,7 @@ function PageRouter({
   templates,
   setTemplates,
   setNotification,
+  globalScope,
 }) {
   switch (activePage) {
     case PAGES.DASHBOARD:
@@ -167,9 +178,11 @@ function PageRouter({
     case PAGES.CONFIGURATIONS:
       return (
         <ConfigsList
+          scope={globalScope}
           onOpenDetail={onOpenConfigDetail}
           onOpenImpact={onOpenImpact}
           onProposeChange={onProposeChange}
+          onImportSubmit={onImportSubmit}
         />
       );
     case PAGES.CONFIG_DETAIL:
