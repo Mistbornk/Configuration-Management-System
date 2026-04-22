@@ -11,15 +11,18 @@ import {
   Radar,
   Search,
   ShieldCheck,
+  Upload,
   X,
 } from 'lucide-react';
 import { Badge, Card, FilterChip, SectionHeader } from '../components/ui/index.js';
+import { ConfigImportModal } from '../components/ConfigImportModal.jsx';
 import { badgeVariant } from '../lib/badgeVariant.js';
 import { configRows } from '../data/configs.js';
 import scrollbar from '../styles/scrollbar.module.css';
 
-export function ConfigsList({ onOpenDetail, onOpenImpact, onProposeChange }) {
+export function ConfigsList({ scope, onOpenDetail, onOpenImpact, onProposeChange, onImportSubmit }) {
   const [selectedRow, setSelectedRow] = useState(null);
+  const [isImportOpen, setIsImportOpen] = useState(false);
 
   return (
     <div className="relative h-full">
@@ -27,9 +30,17 @@ export function ConfigsList({ onOpenDetail, onOpenImpact, onProposeChange }) {
         title="Configurations"
         description="Trace effective values back to their source of truth across project, site, and environment layers."
         actions={
-          <button className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 shadow-sm flex items-center gap-2">
-            <CheckCircle2 size={16} /> Create Config
-          </button>
+          <>
+            <button
+              onClick={() => setIsImportOpen(true)}
+              className="px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 flex items-center gap-2"
+            >
+              <Upload size={16} /> Import
+            </button>
+            <button className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 shadow-sm flex items-center gap-2">
+              <CheckCircle2 size={16} /> Create Config
+            </button>
+          </>
         }
       />
 
@@ -134,6 +145,19 @@ export function ConfigsList({ onOpenDetail, onOpenImpact, onProposeChange }) {
             onOpenDetail={onOpenDetail}
             onOpenImpact={onOpenImpact}
             onProposeChange={onProposeChange}
+          />
+        ) : null}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {isImportOpen ? (
+          <ConfigImportModal
+            scope={scope}
+            onClose={() => setIsImportOpen(false)}
+            onSubmit={(payload) => {
+              setIsImportOpen(false);
+              onImportSubmit?.(payload);
+            }}
           />
         ) : null}
       </AnimatePresence>
