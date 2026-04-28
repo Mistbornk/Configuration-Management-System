@@ -4,3 +4,4 @@
 /frontend/node_modules/*
 /frontend/coverage/*
 /coverage/*
+/backend/target/*

@@ -1,0 +1,247 @@
+package com.cloudnative.configuration;
+
+import com.cloudnative.configuration.dto.ConfigurationCreateRequest;
+import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import static org.springframework.http.HttpStatus.NOT_FOUND;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(ConfigurationController.class)
+@Import(ConfigurationControllerTest.TestConfig.class)
+class ConfigurationControllerTest {
+
+    private static final UUID CONFIGURATION_ID = UUID.fromString("5b69bb26-b211-41fb-8f1a-b67d1312ce3a");
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private TestConfigurationService configurationService;
+
+    @BeforeEach
+    void setUp() {
+        configurationService.reset();
+    }
+
+    @Test
+    void createsConfiguration() throws Exception {
+        mockMvc.perform(post("/api/configurations")
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "payment-service-defaults",
+                                  "format": "yaml",
+                                  "rawContent": "service:\\n  replicas: 3\\n",
+                                  "status": "draft"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(CONFIGURATION_ID.toString()))
+                .andExpect(jsonPath("$.name").value("payment-service-defaults"))
+                .andExpect(jsonPath("$.format").value("yaml"))
+                .andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.status").value("draft"))
+                .andExpect(jsonPath("$.parsedContent.service.replicas").value(3));
+    }
+
+    @Test
+    void listsConfigurations() throws Exception {
+        configurationService.configurations.add(configurationService.sampleConfiguration());
+
+        mockMvc.perform(get("/api/configurations"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(CONFIGURATION_ID.toString()))
+                .andExpect(jsonPath("$[0].name").value("payment-service-defaults"));
+    }
+
+    @Test
+    void getsConfigurationById() throws Exception {
+        configurationService.configurations.add(configurationService.sampleConfiguration());
+
+        mockMvc.perform(get("/api/configurations/{id}", CONFIGURATION_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(CONFIGURATION_ID.toString()))
+                .andExpect(jsonPath("$.parsedContent.service.replicas").value(3));
+    }
+
+    @Test
+    void updatesConfiguration() throws Exception {
+        configurationService.configurations.add(configurationService.sampleConfiguration());
+
+        mockMvc.perform(put("/api/configurations/{id}", CONFIGURATION_ID)
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "payment-service-production",
+                                  "format": "json",
+                                  "rawContent": "{\\"service\\":{\\"replicas\\":5}}",
+                                  "status": "active"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(CONFIGURATION_ID.toString()))
+                .andExpect(jsonPath("$.name").value("payment-service-production"))
+                .andExpect(jsonPath("$.format").value("json"))
+                .andExpect(jsonPath("$.status").value("active"))
+                .andExpect(jsonPath("$.parsedContent.service.replicas").value(5));
+    }
+
+    @Test
+    void archivesConfiguration() throws Exception {
+        configurationService.configurations.add(configurationService.sampleConfiguration());
+
+        mockMvc.perform(delete("/api/configurations/{id}", CONFIGURATION_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(CONFIGURATION_ID.toString()))
+                .andExpect(jsonPath("$.status").value("archived"));
+    }
+
+    @Test
+    void rejectsInvalidCreateRequest() throws Exception {
+        mockMvc.perform(post("/api/configurations")
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "",
+                                  "format": "yaml",
+                                  "rawContent": "",
+                                  "status": "draft"
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
+    }
+
+    @TestConfiguration
+    static class TestConfig {
+        @Bean
+        TestConfigurationService configurationService() {
+            return new TestConfigurationService();
+        }
+    }
+
+    static class TestConfigurationService implements ConfigurationService {
+        private final ObjectMapper objectMapper = new ObjectMapper();
+        private final List<Configuration> configurations = new ArrayList<>();
+
+        void reset() {
+            configurations.clear();
+        }
+
+        @Override
+        public Configuration create(ConfigurationCreateRequest request) {
+            Configuration configuration = new Configuration(
+                    request.name(),
+                    request.format(),
+                    request.rawContent(),
+                    parse(request),
+                    request.status(),
+                    request.createdBy()
+            );
+            setGeneratedFields(configuration);
+            configurations.add(configuration);
+            return configuration;
+        }
+
+        @Override
+        public List<Configuration> findAll() {
+            return configurations;
+        }
+
+        @Override
+        public Configuration findById(UUID id) {
+            return configurations.stream()
+                    .filter(configuration -> id.equals(configuration.getId()))
+                    .findFirst()
+                    .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Configuration not found"));
+        }
+
+        @Override
+        public Configuration update(UUID id, ConfigurationUpdateRequest request) {
+            Configuration configuration = findById(id);
+            configuration.update(
+                    request.name(),
+                    request.format(),
+                    request.rawContent(),
+                    parse(request),
+                    request.status()
+            );
+            return configuration;
+        }
+
+        @Override
+        public Configuration archive(UUID id) {
+            Configuration configuration = findById(id);
+            configuration.archive();
+            return configuration;
+        }
+
+        Configuration sampleConfiguration() {
+            Configuration configuration = new Configuration(
+                    "payment-service-defaults",
+                    ConfigurationFormat.yaml,
+                    "service:\n  replicas: 3\n",
+                    sampleParsedContent(),
+                    ConfigurationStatus.draft,
+                    null
+            );
+            setGeneratedFields(configuration);
+            return configuration;
+        }
+
+        private JsonNode sampleParsedContent() {
+            return objectMapper.createObjectNode()
+                    .set("service", objectMapper.createObjectNode().put("replicas", 3));
+        }
+
+        private JsonNode parse(ConfigurationCreateRequest request) {
+            return parse(request.format(), request.rawContent());
+        }
+
+        private JsonNode parse(ConfigurationUpdateRequest request) {
+            return parse(request.format(), request.rawContent());
+        }
+
+        private JsonNode parse(ConfigurationFormat format, String rawContent) {
+            try {
+                if (format == ConfigurationFormat.json) {
+                    return objectMapper.readTree(rawContent);
+                }
+
+                return new ObjectMapper(new com.fasterxml.jackson.dataformat.yaml.YAMLFactory())
+                        .readTree(rawContent);
+            } catch (Exception exception) {
+                throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST);
+            }
+        }
+
+        private void setGeneratedFields(Configuration configuration) {
+            ReflectionTestUtils.setField(configuration, "id", CONFIGURATION_ID);
+            ReflectionTestUtils.setField(configuration, "version", 1);
+            ReflectionTestUtils.setField(configuration, "createdAt", LocalDateTime.of(2026, 4, 28, 23, 30));
+            ReflectionTestUtils.setField(configuration, "updatedAt", LocalDateTime.of(2026, 4, 28, 23, 30));
+        }
+    }
+}
