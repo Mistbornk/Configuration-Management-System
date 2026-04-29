@@ -18,6 +18,7 @@ import {
   Export,
   Projects,
   Requests,
+  Search,
   Templates,
   Versions,
 } from './pages/index.js';
@@ -175,6 +176,8 @@ function PageRouter({
   switch (activePage) {
     case PAGES.DASHBOARD:
       return <Dashboard onNavigate={onNavigate} onOpenRequests={onOpenRequests} />;
+    case PAGES.SEARCH:
+      return <Search scope={globalScope} projects={projects} templates={templates} />;
     case PAGES.CONFIGURATIONS:
       return (
         <ConfigsList

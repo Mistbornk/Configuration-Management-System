@@ -5,12 +5,14 @@ import {
   GitPullRequest,
   History,
   LayoutDashboard,
+  Search,
   Settings2,
   Users,
 } from 'lucide-react';
 
 export const PAGES = {
   DASHBOARD: 'Dashboard',
+  SEARCH: 'Search',
   CONFIGURATIONS: 'Configurations',
   CONFIG_DETAIL: 'Detail',
   TEMPLATES: 'Templates',
@@ -23,6 +25,7 @@ export const PAGES = {
 
 export const navItems = [
   { name: PAGES.DASHBOARD, icon: LayoutDashboard },
+  { name: PAGES.SEARCH, icon: Search },
   { name: PAGES.CONFIGURATIONS, icon: Settings2 },
   { name: PAGES.TEMPLATES, icon: Copy },
   { name: PAGES.PROJECTS, icon: FolderTree },
@@ -35,7 +38,10 @@ export const navItems = [
 export const navGroups = [
   {
     label: 'Overview',
-    items: [{ name: PAGES.DASHBOARD, icon: LayoutDashboard }],
+    items: [
+      { name: PAGES.DASHBOARD, icon: LayoutDashboard },
+      { name: PAGES.SEARCH, icon: Search },
+    ],
   },
   {
     label: 'Configuration',
