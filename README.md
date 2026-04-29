@@ -2,7 +2,7 @@
 
 This repository is organized as a small full-stack-ready workspace.
 
-It currently contains a Vite + React frontend prototype, frontend tests, CI setup, and a placeholder area for future backend code.
+It currently contains a Vite + React frontend prototype, a Spring Boot backend example, frontend tests, and CI setup.
 
 ## Repository Structure
 
@@ -24,13 +24,11 @@ It currently contains a Vite + React frontend prototype, frontend tests, CI setu
 Repository automation and workflow definitions.
 
 - `workflows/ci.yml`
-  Runs frontend install, tests, and build checks in GitHub Actions.
+  Runs frontend install, tests, build checks, and backend Maven tests in GitHub Actions.
 
 ### `backend/`
 
-Reserved for future backend application code.
-
-This folder exists so the repository can grow into a clearer frontend/backend layout without mixing server code into the frontend project structure.
+Spring Boot backend with PostgreSQL, Flyway-managed schema migrations, JPA, validation, and the Configuration CRUD API. See `backend/README.md` for the backend development workflow.
 
 ### `frontend/`
 
@@ -51,9 +49,9 @@ The frontend application lives here.
 
 - Frontend prototype is implemented under `frontend/`
 - Frontend tests are running with `Vitest` and `Testing Library`
-- GitHub Actions CI validates frontend test and build steps
-- Backend structure is reserved but not yet implemented
+- GitHub Actions CI validates frontend test/build steps and backend Maven tests
+- Backend Configuration API is implemented under `backend/`
 
 ## Notes
 
-- CI is currently configured to run from the `frontend/` directory
+- CI has separate jobs for the frontend and backend directories.
