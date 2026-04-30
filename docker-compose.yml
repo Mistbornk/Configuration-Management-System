@@ -1,0 +1,42 @@
+services:
+  db:
+    image: postgres:15
+    container_name: cloud-native-postgres
+    environment:
+      POSTGRES_USER: cloudnative
+      POSTGRES_PASSWORD: cloudnative
+      POSTGRES_DB: cloud_native_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cloudnative -d cloud_native_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  backend:
+    image: maven:3.9-eclipse-temurin-17
+    container_name: cloud-native-backend
+    working_dir: /app
+    environment:
+      DATABASE_URL: jdbc:postgresql://db:5432/cloud_native_db
+      DATABASE_USERNAME: cloudnative
+      DATABASE_PASSWORD: cloudnative
+      MAVEN_CONFIG: /tmp/m2
+    volumes:
+      - ./backend:/app
+      - maven_cache:/tmp/m2
+    ports:
+      - "8080:8080"
+    command: mvn clean spring-boot:run -Dspring-boot.run.profiles=dev
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  maven_cache:
