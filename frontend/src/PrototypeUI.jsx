@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Sidebar } from './components/layout/Sidebar.jsx';
 import { Toast } from './components/layout/Toast.jsx';
@@ -8,8 +8,9 @@ import { fetchConfigurations } from './api/configurations.js';
 import { createTemplate, fetchTemplates } from './api/templates.js';
 import { projectRows } from './data/projects.js';
 import { templateRows } from './data/templates.js';
-import { PAGES } from './data/navigation.js';
+import { PAGES, navGroups } from './data/navigation.js';
 import scrollbar from './styles/scrollbar.module.css';
+import { useAuth } from './features/auth/hooks/useAuth.js';
 import {
   Admin,
   Dashboard,
@@ -21,7 +22,35 @@ import {
   Versions,
 } from './pages/index.js';
 
+function buildNavigationAccess(roles) {
+  const roleSet = new Set((roles ?? []).map((role) => role.role));
+  const isAdmin = roleSet.has('admin');
+  const canCreateTemplateOrProject = roleSet.has('writer') || roleSet.has('approver') || roleSet.has('admin');
+
+  const canAccessPage = (page) => {
+    if (page === PAGES.ADMIN) {
+      return isAdmin;
+    }
+
+    return true;
+  };
+
+  const groups = navGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => canAccessPage(item.name)),
+    }))
+    .filter((group) => group.items.length > 0);
+
+  const fallbackPage = groups[0]?.items[0]?.name ?? PAGES.DASHBOARD;
+
+  return { canAccessPage, groups, fallbackPage, canCreateTemplateOrProject, isAdmin };
+}
+
 export default function PrototypeUI() {
+  const { user, roles, logout, roleOptions, listAdminUsers, updateAdminUserRoles } = useAuth();
+  const access = useMemo(() => buildNavigationAccess(roles), [roles]);
+
   const [activePage, setActivePage] = useState(PAGES.DASHBOARD);
   const [requestsFilter, setRequestsFilter] = useState('all');
   const [notification, setNotification] = useState(null);
@@ -46,6 +75,12 @@ export default function PrototypeUI() {
   });
 
   useAutoDismiss(notification, () => setNotification(null));
+
+  useEffect(() => {
+    if (!access.canAccessPage(activePage)) {
+      setActivePage(access.fallbackPage);
+    }
+  }, [access, activePage]);
 
   useEffect(() => {
     let cancelled = false;
@@ -117,6 +152,10 @@ export default function PrototypeUI() {
   };
 
   const navigate = (page) => {
+    if (!access.canAccessPage(page)) {
+      return;
+    }
+
     if (page === PAGES.REQUESTS) setRequestsFilter('all');
     setActivePage(page);
   };
@@ -143,7 +182,14 @@ export default function PrototypeUI() {
 
   return (
     <div className="flex h-screen bg-white text-slate-900 font-sans selection:bg-indigo-100 selection:text-indigo-900 overflow-hidden">
-      <Sidebar activePage={activePage} onNavigate={navigate} />
+      <Sidebar
+        activePage={activePage}
+        onNavigate={navigate}
+        groups={access.groups}
+        user={user}
+        roles={roles}
+        onLogout={logout}
+      />
 
       <main className="flex-1 flex flex-col relative overflow-hidden bg-slate-50/30">
         <div className={`flex-1 p-8 overflow-y-auto ${scrollbar.scrollbar}`}>
@@ -169,14 +215,21 @@ export default function PrototypeUI() {
                 configsError={configsError}
                 projects={projects}
                 setProjects={setProjects}
-          templates={templates}
-          setTemplates={setTemplates}
-          templatesLoading={templatesLoading}
-          templatesError={templatesError}
-          onCreateTemplate={handleCreateTemplate}
-          setNotification={setNotification}
-          globalScope={globalScope}
-        />
+                templates={templates}
+                setTemplates={setTemplates}
+                templatesLoading={templatesLoading}
+                templatesError={templatesError}
+                onCreateTemplate={handleCreateTemplate}
+                setNotification={setNotification}
+                globalScope={globalScope}
+                user={user}
+                roles={roles}
+                roleOptions={roleOptions}
+                listAdminUsers={listAdminUsers}
+                updateAdminUserRoles={updateAdminUserRoles}
+                canCreateTemplateOrProject={access.canCreateTemplateOrProject}
+                isAdmin={access.isAdmin}
+              />
             </motion.div>
           </AnimatePresence>
         </div>
@@ -220,6 +273,13 @@ function PageRouter({
   onCreateTemplate,
   setNotification,
   globalScope,
+  user,
+  roles,
+  roleOptions,
+  listAdminUsers,
+  updateAdminUserRoles,
+  canCreateTemplateOrProject,
+  isAdmin,
 }) {
   switch (activePage) {
     case PAGES.DASHBOARD:
@@ -248,6 +308,7 @@ function PageRouter({
           setNotification={setNotification}
           onOpenImpact={onOpenImpact}
           onProposeChange={onProposeChange}
+          canCreateTemplate={canCreateTemplateOrProject}
         />
       );
     case PAGES.PROJECTS:
@@ -260,6 +321,7 @@ function PageRouter({
           setNotification={setNotification}
           onOpenImpact={onOpenImpact}
           onProposeChange={onProposeChange}
+          canCreateProject={canCreateTemplateOrProject}
         />
       );
     case PAGES.REQUESTS:
@@ -269,7 +331,17 @@ function PageRouter({
     case PAGES.EXPORTS:
       return <Export />;
     case PAGES.ADMIN:
-      return <Admin />;
+      if (!isAdmin) {
+        return <p className="text-sm text-slate-500">Admin role is required to access this page.</p>;
+      }
+      return (
+        <Admin
+          currentUser={user}
+          roleOptions={roleOptions}
+          onListAdminUsers={listAdminUsers}
+          onUpdateAdminUserRoles={updateAdminUserRoles}
+        />
+      );
     default:
       return null;
   }

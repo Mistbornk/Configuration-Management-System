@@ -43,6 +43,7 @@ export function Templates({
   setNotification,
   onOpenImpact,
   onProposeChange,
+  canCreateTemplate = true,
 }) {
   const [selectedTemplate, setSelectedTemplate] = useState(null);
   const [activeTab, setActiveTab] = useState('definition');
@@ -111,8 +112,16 @@ export function Templates({
         actions={
           <>
             <button
-              onClick={() => setShowCreate(true)}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 shadow-sm flex items-center gap-2"
+              onClick={() => {
+                if (!canCreateTemplate) return;
+                setShowCreate(true);
+              }}
+              disabled={!canCreateTemplate}
+              className={`px-4 py-2 rounded-lg text-sm font-medium shadow-sm flex items-center gap-2 ${
+                canCreateTemplate
+                  ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                  : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+              }`}
             >
               <Box size={16} /> Create Template
             </button>
@@ -251,7 +260,7 @@ export function Templates({
       </AnimatePresence>
 
       <AnimatePresence>
-        {showCreate ? (
+        {showCreate && canCreateTemplate ? (
           <CreateTemplateModal
             onClose={() => setShowCreate(false)}
             onCreate={handleCreate}
