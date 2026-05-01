@@ -1,6 +1,7 @@
 package com.cloudnative.configuration;
 
 import com.cloudnative.configuration.dto.ConfigurationCreateRequest;
+import com.cloudnative.configuration.dto.TemplateCreateRequest;
 import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -9,6 +10,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 import java.util.UUID;
 
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
 @Service
@@ -32,6 +34,7 @@ public class JpaConfigurationService implements ConfigurationService {
                 request.format(),
                 request.rawContent(),
                 configurationContentParser.parse(request.format(), request.rawContent()),
+                ConfigurationKind.configuration,
                 request.status(),
                 request.createdBy()
         );
@@ -42,14 +45,47 @@ public class JpaConfigurationService implements ConfigurationService {
     @Override
     @Transactional(readOnly = true)
     public List<Configuration> findAll() {
-        return configurationRepository.findAll();
+        return configurationRepository.findByKindOrderByUpdatedAtDesc(ConfigurationKind.configuration);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Configuration findById(UUID id) {
-        return configurationRepository.findById(id)
+        return configurationRepository.findByIdAndKind(id, ConfigurationKind.configuration)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Configuration not found"));
+    }
+
+    @Override
+    @Transactional
+    public Configuration createTemplate(TemplateCreateRequest request) {
+        if (request.format() == ConfigurationFormat.properties) {
+            throw new ResponseStatusException(BAD_REQUEST, "Template format must be yaml or json");
+        }
+
+        Configuration configuration = new Configuration(
+                request.name(),
+                request.format(),
+                request.rawContent(),
+                configurationContentParser.parse(request.format(), request.rawContent()),
+                ConfigurationKind.template,
+                ConfigurationStatus.draft,
+                request.createdBy()
+        );
+
+        return configurationRepository.save(configuration);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Configuration> findTemplates() {
+        return configurationRepository.findByKindOrderByUpdatedAtDesc(ConfigurationKind.template);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Configuration findTemplateById(UUID id) {
+        return configurationRepository.findByIdAndKind(id, ConfigurationKind.template)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Template not found"));
     }
 
     @Override
