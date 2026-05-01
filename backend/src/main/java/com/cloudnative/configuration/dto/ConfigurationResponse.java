@@ -2,6 +2,7 @@ package com.cloudnative.configuration.dto;
 
 import com.cloudnative.configuration.Configuration;
 import com.cloudnative.configuration.ConfigurationFormat;
+import com.cloudnative.configuration.ConfigurationKind;
 import com.cloudnative.configuration.ConfigurationStatus;
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -14,6 +15,7 @@ public record ConfigurationResponse(
         ConfigurationFormat format,
         String rawContent,
         JsonNode parsedContent,
+        ConfigurationKind kind,
         Integer version,
         ConfigurationStatus status,
         UUID createdBy,
@@ -27,6 +29,7 @@ public record ConfigurationResponse(
                 configuration.getFormat(),
                 configuration.getRawContent(),
                 configuration.getParsedContent(),
+                configuration.getKind(),
                 configuration.getVersion(),
                 configuration.getStatus(),
                 configuration.getCreatedBy(),

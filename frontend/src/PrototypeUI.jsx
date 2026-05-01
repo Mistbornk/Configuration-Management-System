@@ -6,6 +6,7 @@ import { Toast } from './components/layout/Toast.jsx';
 import { KeyImpactModal } from './components/KeyImpactModal.jsx';
 import { useAutoDismiss } from './hooks/useAutoDismiss.js';
 import { fetchConfigurations } from './api/configurations.js';
+import { createTemplate, fetchTemplates } from './api/templates.js';
 import { configRows } from './data/configs.js';
 import { projectRows } from './data/projects.js';
 import { templateRows } from './data/templates.js';
@@ -31,6 +32,8 @@ export default function PrototypeUI() {
   const [configs, setConfigs] = useState([]);
   const [configsLoading, setConfigsLoading] = useState(false);
   const [configsError, setConfigsError] = useState(null);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+  const [templatesError, setTemplatesError] = useState(null);
   const [selectedConfig] = useState(configRows[1]);
   const [projects, setProjects] = useState(projectRows);
   const [templates, setTemplates] = useState(templateRows);
@@ -74,6 +77,39 @@ export default function PrototypeUI() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    setTemplatesLoading(true);
+    setTemplatesError(null);
+
+    fetchTemplates()
+      .then((items) => {
+        if (cancelled) return;
+        setTemplates(items);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setTemplates([]);
+          setTemplatesError(`Failed to load templates: ${error.message}`);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setTemplatesLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleCreateTemplate = async (payload) => {
+    const created = await createTemplate(payload);
+    setTemplates((current) => [created, ...current]);
+    setNotification(`Template "${created.name}" created.`);
+    return created;
+  };
 
   const handleApprove = () => {
     setNotification('Configuration approved successfully. Propagating to 12 sites...');
@@ -146,11 +182,14 @@ export default function PrototypeUI() {
                 configsError={configsError}
                 projects={projects}
                 setProjects={setProjects}
-                templates={templates}
-                setTemplates={setTemplates}
-                setNotification={setNotification}
-                globalScope={globalScope}
-              />
+          templates={templates}
+          setTemplates={setTemplates}
+          templatesLoading={templatesLoading}
+          templatesError={templatesError}
+          onCreateTemplate={handleCreateTemplate}
+          setNotification={setNotification}
+          globalScope={globalScope}
+        />
             </motion.div>
           </AnimatePresence>
         </div>
@@ -190,6 +229,9 @@ function PageRouter({
   setProjects,
   templates,
   setTemplates,
+  templatesLoading,
+  templatesError,
+  onCreateTemplate,
   setNotification,
   globalScope,
 }) {
@@ -219,6 +261,9 @@ function PageRouter({
         <Templates
           templates={templates}
           setTemplates={setTemplates}
+          loading={templatesLoading}
+          error={templatesError}
+          onCreateTemplate={onCreateTemplate}
           projects={projects}
           setProjects={setProjects}
           setNotification={setNotification}

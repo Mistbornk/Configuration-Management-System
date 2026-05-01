@@ -498,9 +498,11 @@ function buildSearchRecords({ projects, templates }) {
     id: `template-${template.id}`,
     type: 'Templates',
     title: template.name,
-    description: `${template.description} Keys: ${template.keys.map((item) => item.key).join(', ')}.`,
+    description: `${template.description ?? 'Template fragment'} Keys: ${(template.keys ?? [])
+      .map((item) => item.key)
+      .join(', ')}.`,
     status: template.status,
-    project: template.projects[0],
+    project: template.projects?.[0],
     site: null,
     env: null,
   }));

@@ -38,6 +38,10 @@ public class Configuration {
     @Column(name = "parsed_content", nullable = false, columnDefinition = "jsonb")
     private JsonNode parsedContent;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private ConfigurationKind kind = ConfigurationKind.configuration;
+
     @Column(nullable = false)
     private Integer version = 1;
 
@@ -64,6 +68,7 @@ public class Configuration {
             ConfigurationFormat format,
             String rawContent,
             JsonNode parsedContent,
+            ConfigurationKind kind,
             ConfigurationStatus status,
             UUID createdBy
     ) {
@@ -71,6 +76,7 @@ public class Configuration {
         this.format = format;
         this.rawContent = rawContent;
         this.parsedContent = parsedContent;
+        this.kind = kind;
         this.status = status;
         this.createdBy = createdBy;
     }
@@ -111,6 +117,10 @@ public class Configuration {
 
     public JsonNode getParsedContent() {
         return parsedContent;
+    }
+
+    public ConfigurationKind getKind() {
+        return kind;
     }
 
     public Integer getVersion() {

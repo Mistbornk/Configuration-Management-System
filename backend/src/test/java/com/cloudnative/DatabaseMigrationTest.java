@@ -22,4 +22,15 @@ class DatabaseMigrationTest {
                 .contains("WHERE site_id IS NULL AND environment_id IS NULL")
                 .contains("parsed_content jsonb NOT NULL");
     }
+
+    @Test
+    void templateMigrationAddsConfigurationKind() throws Exception {
+        ClassPathResource migration = new ClassPathResource("db/migration/V3__add_configuration_kind.sql");
+        String sql = migration.getContentAsString(StandardCharsets.UTF_8);
+
+        assertThat(sql)
+                .contains("ADD COLUMN kind varchar(20) NOT NULL DEFAULT 'configuration'")
+                .contains("CHECK (kind IN ('configuration', 'template'))")
+                .contains("idx_configurations_kind_updated_at");
+    }
 }

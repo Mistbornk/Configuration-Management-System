@@ -2,6 +2,7 @@ package com.cloudnative.configuration;
 
 import com.cloudnative.configuration.dto.ConfigurationCreateRequest;
 import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
+import com.cloudnative.configuration.dto.TemplateCreateRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,7 +30,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(ConfigurationController.class)
+@WebMvcTest({ConfigurationController.class, TemplateController.class})
 @Import(ConfigurationControllerTest.TestConfig.class)
 class ConfigurationControllerTest {
 
@@ -62,6 +63,7 @@ class ConfigurationControllerTest {
                 .andExpect(jsonPath("$.id").value(CONFIGURATION_ID.toString()))
                 .andExpect(jsonPath("$.name").value("payment-service-defaults"))
                 .andExpect(jsonPath("$.format").value("yaml"))
+                .andExpect(jsonPath("$.kind").value("configuration"))
                 .andExpect(jsonPath("$.version").value(1))
                 .andExpect(jsonPath("$.status").value("draft"))
                 .andExpect(jsonPath("$.parsedContent.service.replicas").value(3));
@@ -134,6 +136,37 @@ class ConfigurationControllerTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void createsTemplateFragment() throws Exception {
+        mockMvc.perform(post("/api/templates")
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "db-base.yaml",
+                                  "format": "yaml",
+                                  "rawContent": "db:\\n  timeout: 30s\\n"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(CONFIGURATION_ID.toString()))
+                .andExpect(jsonPath("$.name").value("db-base.yaml"))
+                .andExpect(jsonPath("$.format").value("yaml"))
+                .andExpect(jsonPath("$.kind").value("template"))
+                .andExpect(jsonPath("$.status").value("draft"))
+                .andExpect(jsonPath("$.parsedContent.db.timeout").value("30s"));
+    }
+
+    @Test
+    void listsTemplateFragments() throws Exception {
+        configurationService.templates.add(configurationService.sampleTemplate());
+
+        mockMvc.perform(get("/api/templates"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(CONFIGURATION_ID.toString()))
+                .andExpect(jsonPath("$[0].kind").value("template"))
+                .andExpect(jsonPath("$[0].name").value("db-base.yaml"));
+    }
+
     @TestConfiguration
     static class TestConfig {
         @Bean
@@ -145,9 +178,11 @@ class ConfigurationControllerTest {
     static class TestConfigurationService implements ConfigurationService {
         private final ObjectMapper objectMapper = new ObjectMapper();
         private final List<Configuration> configurations = new ArrayList<>();
+        private final List<Configuration> templates = new ArrayList<>();
 
         void reset() {
             configurations.clear();
+            templates.clear();
         }
 
         @Override
@@ -157,6 +192,7 @@ class ConfigurationControllerTest {
                     request.format(),
                     request.rawContent(),
                     parse(request),
+                    ConfigurationKind.configuration,
                     request.status(),
                     request.createdBy()
             );
@@ -176,6 +212,35 @@ class ConfigurationControllerTest {
                     .filter(configuration -> id.equals(configuration.getId()))
                     .findFirst()
                     .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Configuration not found"));
+        }
+
+        @Override
+        public Configuration createTemplate(TemplateCreateRequest request) {
+            Configuration configuration = new Configuration(
+                    request.name(),
+                    request.format(),
+                    request.rawContent(),
+                    parse(request.format(), request.rawContent()),
+                    ConfigurationKind.template,
+                    ConfigurationStatus.draft,
+                    request.createdBy()
+            );
+            setGeneratedFields(configuration);
+            templates.add(configuration);
+            return configuration;
+        }
+
+        @Override
+        public List<Configuration> findTemplates() {
+            return templates;
+        }
+
+        @Override
+        public Configuration findTemplateById(UUID id) {
+            return templates.stream()
+                    .filter(configuration -> id.equals(configuration.getId()))
+                    .findFirst()
+                    .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Template not found"));
         }
 
         @Override
@@ -204,6 +269,22 @@ class ConfigurationControllerTest {
                     ConfigurationFormat.yaml,
                     "service:\n  replicas: 3\n",
                     sampleParsedContent(),
+                    ConfigurationKind.configuration,
+                    ConfigurationStatus.draft,
+                    null
+            );
+            setGeneratedFields(configuration);
+            return configuration;
+        }
+
+        Configuration sampleTemplate() {
+            Configuration configuration = new Configuration(
+                    "db-base.yaml",
+                    ConfigurationFormat.yaml,
+                    "db:\n  timeout: 30s\n",
+                    objectMapper.createObjectNode()
+                            .set("db", objectMapper.createObjectNode().put("timeout", "30s")),
+                    ConfigurationKind.template,
                     ConfigurationStatus.draft,
                     null
             );

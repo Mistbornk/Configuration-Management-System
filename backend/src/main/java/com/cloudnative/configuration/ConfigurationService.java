@@ -1,6 +1,7 @@
 package com.cloudnative.configuration;
 
 import com.cloudnative.configuration.dto.ConfigurationCreateRequest;
+import com.cloudnative.configuration.dto.TemplateCreateRequest;
 import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
 
 import java.util.List;
@@ -12,6 +13,12 @@ public interface ConfigurationService {
     List<Configuration> findAll();
 
     Configuration findById(UUID id);
+
+    Configuration createTemplate(TemplateCreateRequest request);
+
+    List<Configuration> findTemplates();
+
+    Configuration findTemplateById(UUID id);
 
     Configuration update(UUID id, ConfigurationUpdateRequest request);
 
