@@ -6,15 +6,12 @@ import {
   History,
   LayoutDashboard,
   Search,
-  Settings2,
   Users,
 } from 'lucide-react';
 
 export const PAGES = {
   DASHBOARD: 'Dashboard',
   SEARCH: 'Search',
-  CONFIGURATIONS: 'Configurations',
-  CONFIG_DETAIL: 'Detail',
   TEMPLATES: 'Templates',
   PROJECTS: 'Projects',
   REQUESTS: 'Requests',
@@ -26,7 +23,6 @@ export const PAGES = {
 export const navItems = [
   { name: PAGES.DASHBOARD, icon: LayoutDashboard },
   { name: PAGES.SEARCH, icon: Search },
-  { name: PAGES.CONFIGURATIONS, icon: Settings2 },
   { name: PAGES.TEMPLATES, icon: Copy },
   { name: PAGES.PROJECTS, icon: FolderTree },
   { name: PAGES.REQUESTS, icon: GitPullRequest },
@@ -46,7 +42,6 @@ export const navGroups = [
   {
     label: 'Configuration',
     items: [
-      { name: PAGES.CONFIGURATIONS, icon: Settings2 },
       { name: PAGES.TEMPLATES, icon: Copy },
       { name: PAGES.PROJECTS, icon: FolderTree },
     ],
@@ -69,8 +64,6 @@ export const navGroups = [
 
 export const SCOPE_AWARE_PAGES = new Set([
   PAGES.DASHBOARD,
-  PAGES.CONFIGURATIONS,
-  PAGES.CONFIG_DETAIL,
   PAGES.REQUESTS,
   PAGES.EXPORTS,
 ]);

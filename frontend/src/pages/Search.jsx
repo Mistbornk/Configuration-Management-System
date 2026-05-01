@@ -15,7 +15,6 @@ import {
 import { Badge, Card, SectionHeader } from '../components/ui/index.js';
 import { auditSessions } from '../data/audits.js';
 import { changeRequestRows } from '../data/changeRequests.js';
-import { configRows } from '../data/configs.js';
 import { templateRows } from '../data/templates.js';
 import { badgeVariant } from '../lib/badgeVariant.js';
 
@@ -34,7 +33,14 @@ const TYPE_META = {
   Audit: { icon: FileClock, variant: 'purple' },
 };
 
-export function Search({ scope, projects = [], templates = templateRows }) {
+export function Search({
+  scope,
+  configs = [],
+  configsLoading = false,
+  configsError = null,
+  projects = [],
+  templates = templateRows,
+}) {
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState(SEARCH_MODES.GLOBAL);
   const [typeFilter, setTypeFilter] = useState('All');
@@ -42,7 +48,10 @@ export function Search({ scope, projects = [], templates = templateRows }) {
   const [selectedFile, setSelectedFile] = useState(null);
   const [diffSelections, setDiffSelections] = useState([]);
 
-  const records = useMemo(() => buildSearchRecords({ projects, templates }), [projects, templates]);
+  const records = useMemo(
+    () => buildSearchRecords({ configs, projects, templates }),
+    [configs, projects, templates],
+  );
   const trimmedQuery = query.trim().toLowerCase();
   const activeProject = projects.find((project) => project.name === searchScope?.project) ?? projects[0];
 
@@ -80,7 +89,7 @@ export function Search({ scope, projects = [], templates = templateRows }) {
     <div className="space-y-6">
       <SectionHeader
         title="Search"
-        description="Search across configuration keys, templates, projects, change requests, and audit history."
+        description="Search backend configurations, templates, projects, change requests, and audit history."
       />
 
       <Card className="p-4">
@@ -92,7 +101,7 @@ export function Search({ scope, projects = [], templates = templateRows }) {
               onChange={(event) => setQuery(event.target.value)}
               type="text"
               autoFocus
-              placeholder="Search keys, templates, change requests, projects, sites, or environments..."
+              placeholder="Search backend configs, templates, change requests, projects, raw content, or parsed content..."
               className="w-full pl-11 pr-4 py-3 rounded-lg border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
@@ -182,6 +191,14 @@ export function Search({ scope, projects = [], templates = templateRows }) {
         ) : null}
       </div>
 
+      {configsLoading ? (
+        <Card className="p-4 text-sm text-slate-500">Loading backend configuration records...</Card>
+      ) : null}
+
+      {configsError ? (
+        <Card className="p-4 text-sm text-rose-600 bg-rose-50 border-rose-100">{configsError}</Card>
+      ) : null}
+
       <ConfigDiffWorkbench
         selectedFile={selectedFile}
         left={leftConfig}
@@ -267,11 +284,12 @@ function ScopeToken({ icon: Icon, value }) {
 function SearchResultCard({ record, selected, diffRole, onViewFile, onToggleDiffSelection }) {
   const meta = TYPE_META[record.type] ?? TYPE_META.Configurations;
   const Icon = meta.icon;
-  const canOpen = record.type === 'Configurations';
+  const canOpen = record.type === 'Configurations' || record.type === 'Templates';
+  const canDiff = record.type === 'Configurations';
 
   return (
     <Card
-      className={`p-4 hover:border-indigo-200 hover:shadow-md transition-all ${
+      className={`p-4 hover:border-indigo-200 hover:shadow-md transition-all bg-white ${
         selected || diffRole ? 'border-indigo-300 ring-2 ring-indigo-100' : ''
       }`}
     >
@@ -287,6 +305,8 @@ function SearchResultCard({ record, selected, diffRole, onViewFile, onToggleDiff
           <h3 className="mt-2 text-sm font-bold text-slate-900 truncate">{record.title}</h3>
           <p className="mt-1 text-sm text-slate-600 line-clamp-2">{record.description}</p>
           <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-slate-500">
+            {record.format ? <ScopeToken icon={FileSearch} value={String(record.format).toUpperCase()} /> : null}
+            {record.keysCount != null ? <ScopeToken icon={Layers} value={`${record.keysCount} keys`} /> : null}
             {record.project ? <ScopeToken icon={FolderTree} value={record.project} /> : null}
             {record.site ? <ScopeToken icon={Database} value={record.site} /> : null}
             {record.env ? <ScopeToken icon={Layers} value={record.env} /> : null}
@@ -302,19 +322,21 @@ function SearchResultCard({ record, selected, diffRole, onViewFile, onToggleDiff
                 }`}
               >
                 <PanelRightOpen size={13} />
-                {selected ? 'Viewing file' : 'View file'}
+                {selected ? 'Viewing' : 'View'}
               </button>
-              <button
-                onClick={() => onToggleDiffSelection(record)}
-                className={`px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
-                  diffRole
-                    ? 'bg-indigo-600 text-white border-indigo-600'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200'
-                }`}
-              >
-                <GitCompare size={13} />
-                {diffRole ? `${diffRole} selected` : 'Select for diff'}
-              </button>
+              {canDiff ? (
+                <button
+                  onClick={() => onToggleDiffSelection(record)}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
+                    diffRole
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200'
+                  }`}
+                >
+                  <GitCompare size={13} />
+                  {diffRole ? `${diffRole} selected` : 'Select for diff'}
+                </button>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -329,7 +351,7 @@ function ConfigDiffWorkbench({ selectedFile, left, right, onCloseFile, onClear, 
       <Card className="p-4 border-dashed bg-slate-50/60">
         <div className="flex flex-col md:flex-row md:items-center gap-3 text-sm text-slate-500">
           <PanelRightOpen size={17} className="text-slate-400" />
-          <span>Select one configuration to view its file, or select two configurations to compare them.</span>
+          <span>Select a configuration or template to view its details, or select two configurations to compare them.</span>
         </div>
       </Card>
     );
@@ -351,7 +373,7 @@ function ConfigDiffWorkbench({ selectedFile, left, right, onCloseFile, onClear, 
               <h3 className="text-sm font-bold text-slate-900">Configuration Diff</h3>
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              Select two configurations from the search results to compare effective metadata and values.
+              Select two backend configurations from the search results to compare raw content.
             </p>
           </div>
           <button
@@ -389,10 +411,10 @@ function SelectedFileViewer({ record, onClose }) {
         <div>
           <div className="flex items-center gap-2">
             <PanelRightOpen size={16} className="text-slate-500" />
-            <h3 className="text-sm font-bold text-slate-900">Selected File</h3>
+            <h3 className="text-sm font-bold text-slate-900">Selected {record.type === 'Templates' ? 'Template' : 'Configuration'}</h3>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            {record.title} · {record.project} / {record.site} / {record.env}
+            {record.title}
           </p>
         </div>
         <button
@@ -407,20 +429,67 @@ function SelectedFileViewer({ record, onClose }) {
         <div className="p-4 border-b lg:border-b-0 lg:border-r border-slate-100 bg-white text-sm">
           <MetadataLine label="Type" value={record.type} />
           <MetadataLine label="Status" value={record.status} />
+          <MetadataLine label="Format" value={record.format} />
+          <MetadataLine label="Version" value={record.version ? `v${record.version}` : null} />
+          {record.keysCount != null ? <MetadataLine label="Detected Keys" value={record.keysCount} /> : null}
+          <MetadataLine label="Updated" value={record.updatedAt} />
           <MetadataLine label="Project" value={record.project} />
           <MetadataLine label="Site" value={record.site} />
           <MetadataLine label="Environment" value={record.env} />
         </div>
-        <div className="font-mono text-xs bg-slate-950 text-slate-100 overflow-x-auto">
-          {record.diffContent.split('\n').map((line, index) => (
-            <div key={`${record.id}-${index}`} className="grid grid-cols-[56px_1fr] min-h-8 border-b border-slate-800">
-              <div className="px-3 py-2 text-right text-slate-500 bg-slate-900 select-none">{index + 1}</div>
-              <pre className="px-3 py-2 whitespace-pre-wrap break-words">{line}</pre>
-            </div>
-          ))}
+        <div className="grid grid-cols-1 xl:grid-cols-2">
+          <CodePanel title="Raw content" content={record.diffContent} dark />
+          <CodePanel title="Parsed content" content={JSON.stringify(record.parsedContent ?? {}, null, 2)} />
         </div>
       </div>
+      {record.keys?.length ? (
+        <div className="px-4 py-4 border-t border-slate-100 bg-white">
+          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-3">
+            Detected template keys
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {record.keys.map((item) => (
+              <span
+                key={item.key}
+                className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs"
+              >
+                <span className="font-mono font-semibold text-slate-700">{item.key}</span>
+                <span className="text-slate-400">{item.defaultValue}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </Card>
+  );
+}
+
+function CodePanel({ title, content, dark = false }) {
+  const lines = String(content ?? '').split('\n');
+
+  return (
+    <div className={`font-mono text-xs overflow-x-auto ${dark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-700 xl:border-l border-slate-100'}`}>
+      <div className={`px-3 py-2 text-[10px] font-bold uppercase tracking-widest border-b ${
+        dark ? 'text-slate-400 border-slate-800 bg-slate-900' : 'text-slate-400 border-slate-100 bg-slate-50'
+      }`}>
+        {title}
+      </div>
+      {lines.map((line, index) => (
+        <div
+          key={`${title}-${index}`}
+          className={`grid grid-cols-[56px_1fr] min-h-8 border-b ${
+            dark ? 'border-slate-800' : 'border-slate-100'
+          }`}
+        >
+          <div className={`px-3 py-2 text-right select-none ${
+            dark ? 'text-slate-500 bg-slate-900' : 'text-slate-400 bg-slate-50'
+          }`}>
+            {index + 1}
+          </div>
+          <pre className="px-3 py-2 whitespace-pre-wrap break-words">{line}</pre>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -442,7 +511,7 @@ function DiffSelectionHeader({ label, record, onRemove }) {
           <div className="min-w-0">
             <p className="font-mono text-sm font-bold text-slate-900 truncate">{record.title}</p>
             <p className="text-xs text-slate-500 truncate">
-              {record.project} / {record.site} / {record.env}
+              {[record.format, record.status, record.updatedAt].filter(Boolean).join(' / ')}
             </p>
           </div>
           <button
@@ -481,30 +550,41 @@ function DiffPane({ side, rows }) {
   );
 }
 
-function buildSearchRecords({ projects, templates }) {
-  const configRecords = configRows.map((config) => ({
-    id: `config-${config.key}`,
+function buildSearchRecords({ configs, projects, templates }) {
+  const configRecords = configs.map((config) => ({
+    id: `config-${config.id}`,
     type: 'Configurations',
-    title: config.key,
-    description: `${config.description} Effective value: ${config.effectiveValue}. Source: ${config.source}.`,
+    title: config.name,
+    description: `${String(config.format ?? '').toUpperCase()} configuration v${config.version ?? 1}. Updated ${formatDateTime(config.updatedAt)}.`,
     status: config.status,
-    project: inferProject(config),
-    site: inferSite(config),
-    env: inferEnv(config),
-    diffContent: buildConfigDiffContent(config),
+    format: config.format,
+    version: config.version,
+    updatedAt: formatDateTime(config.updatedAt),
+    project: inferBackendProject(config),
+    site: 'Global',
+    env: inferBackendEnv(config),
+    diffContent: config.rawContent ?? JSON.stringify(config.parsedContent ?? {}, null, 2),
+    rawContent: config.rawContent,
+    parsedContent: config.parsedContent,
   }));
 
   const templateRecords = templates.map((template) => ({
     id: `template-${template.id}`,
     type: 'Templates',
     title: template.name,
-    description: `${template.description ?? 'Template fragment'} Keys: ${(template.keys ?? [])
-      .map((item) => item.key)
-      .join(', ')}.`,
+    description: `${String(template.format ?? '').toUpperCase()} SSOT fragment with ${template.keysCount ?? 0} detected keys. Updated ${formatDateTime(template.updatedAt)}.`,
     status: template.status,
-    project: template.projects?.[0],
+    format: template.format,
+    version: template.version,
+    updatedAt: formatDateTime(template.updatedAt),
+    keysCount: template.keysCount ?? 0,
+    keys: template.keys ?? [],
+    project: null,
     site: null,
     env: null,
+    diffContent: template.rawContent ?? JSON.stringify(template.parsedContent ?? {}, null, 2),
+    rawContent: template.rawContent,
+    parsedContent: template.parsedContent,
   }));
 
   const projectRecords = projects.map((project) => ({
@@ -562,6 +642,9 @@ function buildSearchRecords({ projects, templates }) {
       record.project,
       record.site,
       record.env,
+      record.format,
+      record.rawContent,
+      JSON.stringify(record.parsedContent ?? {}),
     ]
       .filter(Boolean)
       .join(' ')
@@ -574,26 +657,6 @@ function getDiffRole(record, selections) {
   if (index === 0) return 'Left';
   if (index === 1) return 'Right';
   return null;
-}
-
-function buildConfigDiffContent(config) {
-  return [
-    `key: ${config.key}`,
-    `template: ${config.template}`,
-    `layer: ${config.layer}`,
-    `status: ${config.status}`,
-    `source: ${config.source}`,
-    `effectiveValue: ${config.effectiveValue}`,
-    `rawValue: ${config.rawValue}`,
-    `sourceOfTruth: ${config.sourceOfTruth}`,
-    `inheritedFrom: ${config.inheritedFrom}`,
-    `overriddenAt: ${config.overriddenAt}`,
-    `usedBy: ${config.usedBy}`,
-    `lastModifiedBy: ${config.lastModifiedBy}`,
-    `lastModifiedTime: ${config.lastModifiedTime}`,
-    'lineage:',
-    ...config.lineage.map((step) => `  - ${step.label}: ${step.name} = ${step.value}`),
-  ].join('\n');
 }
 
 function buildSideBySideDiff(leftContent, rightContent) {
@@ -656,25 +719,23 @@ function parseScope(scope) {
   return [parts[0], parts[1], parts[2]];
 }
 
-function inferProject(config) {
-  const text = `${config.inheritedFrom} ${config.overriddenAt} ${config.lineage.map((step) => step.name).join(' ')}`;
-  if (text.includes('Admin UI')) return 'Admin UI';
-  if (text.includes('Inventory API')) return 'Inventory API';
+function inferBackendProject(config) {
+  const text = `${config.name} ${config.rawContent ?? ''}`.toLowerCase();
+  if (text.includes('admin')) return 'Admin UI';
+  if (text.includes('inventory')) return 'Inventory API';
   return 'Core API';
 }
 
-function inferSite(config) {
-  const text = `${config.overriddenAt} ${config.lineage.map((step) => step.name).join(' ')}`;
-  if (text.includes('US-West-12')) return 'US-West-12';
-  if (text.includes('EU-Central-2')) return 'EU-Central-2';
-  if (text.includes('APAC-1')) return 'APAC-1';
-  if (text.includes('US-East-2')) return 'US-East-2';
-  return 'Global';
+function inferBackendEnv(config) {
+  const text = `${config.name} ${config.rawContent ?? ''}`.toLowerCase();
+  if (text.includes('staging')) return 'Staging';
+  if (text.includes('development') || text.includes('dev')) return 'Development';
+  return 'Production';
 }
 
-function inferEnv(config) {
-  const text = `${config.status} ${config.overriddenAt} ${config.lineage.map((step) => step.name).join(' ')}`;
-  if (text.includes('Staging')) return 'Staging';
-  if (text.includes('Development')) return 'Development';
-  return 'Production';
+function formatDateTime(value) {
+  if (!value) return 'unknown time';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString();
 }

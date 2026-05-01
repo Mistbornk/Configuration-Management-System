@@ -104,17 +104,32 @@ describe('App shell', () => {
     expect(screen.getByText('Pending Approvals')).toBeInTheDocument();
   });
 
-  it('navigates to the configurations page', async () => {
+  it('uses search as the backend configuration workspace', async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Configurations' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
 
-    expect(await screen.findByText('Search backend configuration files and compare raw content side by side.')).toBeInTheDocument();
+    expect(await screen.findByText('Search backend configurations, templates, projects, change requests, and audit history.')).toBeInTheDocument();
     expect(await screen.findByText('DB_TIMEOUT')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Search by name, status, format, raw content, or parsed content...')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Search backend configs, templates, change requests, projects, raw content, or parsed content...')).toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Select' })[0]);
-    expect(await screen.findByText('Pick one more configuration to render the side-by-side comparison.')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Select for diff' })[0]);
+    expect(await screen.findByText('Pick two configurations to render the side-by-side diff.')).toBeInTheDocument();
+  });
+
+  it('shows backend template details from search results', async () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await screen.findByText('Search backend configurations, templates, projects, change requests, and audit history.');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Templates' })[1]);
+
+    expect(await screen.findByText('db-base.yaml')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'View' })[0]);
+
+    expect(await screen.findByText('Selected Template')).toBeInTheDocument();
+    expect(await screen.findByText('Detected template keys')).toBeInTheDocument();
+    expect(await screen.findByText('db.timeout')).toBeInTheDocument();
   });
 
   it('opens the admin page from the sidebar', async () => {
