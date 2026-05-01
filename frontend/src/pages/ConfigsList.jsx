@@ -1,171 +1,223 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import {
-  Box,
-  CheckCircle2,
-  ChevronRight,
-  Edit3,
-  Filter,
-  Info,
-  Lock,
-  Radar,
-  Search,
-  ShieldCheck,
-  Upload,
-  X,
-} from 'lucide-react';
-import { Badge, Card, FilterChip, SectionHeader } from '../components/ui/index.js';
-import { ConfigImportModal } from '../components/ConfigImportModal.jsx';
+import { ChevronRight, GitCompare, Search, X } from 'lucide-react';
+import { Badge, Card, SectionHeader } from '../components/ui/index.js';
 import { badgeVariant } from '../lib/badgeVariant.js';
-import { configRows } from '../data/configs.js';
 import scrollbar from '../styles/scrollbar.module.css';
 
-export function ConfigsList({ scope, onOpenDetail, onOpenImpact, onProposeChange, onImportSubmit }) {
+export function ConfigsList({ configs = [], loading = false, error = null }) {
+  const [query, setQuery] = useState('');
   const [selectedRow, setSelectedRow] = useState(null);
-  const [isImportOpen, setIsImportOpen] = useState(false);
+  const [compareIds, setCompareIds] = useState([]);
+
+  const filteredConfigs = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return configs;
+    return configs.filter((config) => buildSearchText(config).includes(needle));
+  }, [configs, query]);
+
+  const compareRows = compareIds
+    .map((id) => configs.find((config) => config.id === id))
+    .filter(Boolean);
+
+  const toggleCompare = (config) => {
+    setCompareIds((current) => {
+      if (current.includes(config.id)) return current.filter((id) => id !== config.id);
+      if (current.length >= 2) return [current[1], config.id];
+      return [...current, config.id];
+    });
+  };
 
   return (
-    <div className="relative h-full">
+    <div className="relative h-full space-y-6">
       <SectionHeader
         title="Configurations"
-        description="Trace effective values back to their source of truth across project, site, and environment layers."
-        actions={
-          <>
-            <button
-              onClick={() => setIsImportOpen(true)}
-              className="px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 flex items-center gap-2"
-            >
-              <Upload size={16} /> Import
-            </button>
-            <button className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 shadow-sm flex items-center gap-2">
-              <CheckCircle2 size={16} /> Create Config
-            </button>
-          </>
-        }
+        description="Search backend configuration files and compare raw content side by side."
       />
 
-      <div className="mb-4 flex items-center gap-2 px-3 py-2 rounded-lg bg-indigo-50/60 border border-indigo-100 text-xs text-indigo-800">
-        <Info size={13} className="text-indigo-500 shrink-0" />
-        <span>
-          Scope is controlled from the top bar. Filters below are additional dimensions that are
-          independent of project/site/environment.
-        </span>
-      </div>
-
-      <Card className="mb-6 p-3 flex flex-wrap gap-3 items-center bg-slate-50/50">
-        <div className="relative flex-1 min-w-[240px]">
-          <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
+      <Card className="p-4">
+        <div className="relative">
+          <Search className="absolute left-3 top-3 text-slate-400" size={17} />
           <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
             type="text"
-            placeholder="Search keys, values, sources, or templates..."
-            className="w-full pl-9 pr-4 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+            placeholder="Search by name, status, format, raw content, or parsed content..."
+            className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
           />
         </div>
-        <div className="flex gap-2 flex-wrap">
-          <FilterChip icon={Filter} label="Layer" value="All" />
-          <FilterChip icon={Box} label="Template" value="Any" />
-          <FilterChip icon={ShieldCheck} label="Status" value="Any" />
-          <FilterChip icon={Lock} label="Secret" value="Mixed" />
+        <div className="mt-3 flex items-center justify-between gap-3 text-xs text-slate-500">
+          <span>
+            Showing <span className="font-semibold text-slate-800">{filteredConfigs.length}</span> of{' '}
+            <span className="font-semibold text-slate-800">{configs.length}</span> configurations.
+          </span>
+          {query ? (
+            <button
+              onClick={() => setQuery('')}
+              className="font-semibold text-indigo-600 hover:text-indigo-700"
+            >
+              Clear search
+            </button>
+          ) : null}
         </div>
       </Card>
+
+      <ComparePanel left={compareRows[0]} right={compareRows[1]} onClear={() => setCompareIds([])} />
 
       <Card className="overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-slate-500 text-left border-b border-slate-100">
             <tr>
-              <th className="px-5 py-4 font-semibold">Key</th>
-              <th className="px-5 py-4 font-semibold">Effective Value</th>
-              <th className="px-5 py-4 font-semibold">Source</th>
-              <th className="px-5 py-4 font-semibold">Layer</th>
-              <th className="px-5 py-4 font-semibold">Used By</th>
+              <th className="px-5 py-4 font-semibold">Name</th>
+              <th className="px-5 py-4 font-semibold">Format</th>
+              <th className="px-5 py-4 font-semibold">Version</th>
               <th className="px-5 py-4 font-semibold">Status</th>
+              <th className="px-5 py-4 font-semibold">Updated</th>
+              <th className="px-5 py-4 font-semibold">Compare</th>
               <th className="px-5 py-4 font-semibold"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {configRows.map((config) => (
-              <tr
-                key={config.key}
-                onClick={() => setSelectedRow(config)}
-                className={`hover:bg-indigo-50/30 cursor-pointer transition-colors group ${
-                  selectedRow?.key === config.key ? 'bg-indigo-50' : ''
-                }`}
-              >
-                <td className="px-5 py-4">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono font-medium text-slate-900">{config.key}</span>
-                    {config.badges.includes('Secret') ? <Lock size={12} className="text-slate-400" /> : null}
+            {filteredConfigs.map((config) => {
+              const selectedForCompare = compareIds.includes(config.id);
+              return (
+                <tr
+                  key={config.id}
+                  onClick={() => setSelectedRow(config)}
+                  className={`hover:bg-indigo-50/30 cursor-pointer transition-colors group ${
+                    selectedRow?.id === config.id ? 'bg-indigo-50' : ''
+                  }`}
+                >
+                  <td className="px-5 py-4">
+                    <span className="font-mono font-medium text-slate-900">{config.name}</span>
+                  </td>
+                  <td className="px-5 py-4">
+                    <Badge variant="blue">{config.format}</Badge>
+                  </td>
+                  <td className="px-5 py-4 text-slate-600">v{config.version}</td>
+                  <td className="px-5 py-4">
+                    <Badge variant={badgeVariant(config.status)}>{config.status}</Badge>
+                  </td>
+                  <td className="px-5 py-4 text-xs text-slate-500">{formatDate(config.updatedAt)}</td>
+                  <td className="px-5 py-4">
                     <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenImpact?.(config.key);
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        toggleCompare(config);
                       }}
-                      title="Find impact across all projects"
-                      className="ml-1 p-1 rounded-md text-slate-300 hover:bg-indigo-50 hover:text-indigo-600 transition-colors"
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
+                        selectedForCompare
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200'
+                      }`}
                     >
-                      <Radar size={12} />
+                      <GitCompare size={13} />
+                      {selectedForCompare ? 'Selected' : 'Select'}
                     </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onProposeChange?.(config.key);
-                      }}
-                      title="Propose a value change"
-                      className="p-1 rounded-md text-slate-300 hover:bg-indigo-50 hover:text-indigo-600 transition-colors"
-                    >
-                      <Edit3 size={12} />
-                    </button>
-                  </div>
-                </td>
-                <td className="px-5 py-4 text-slate-600 truncate max-w-[220px] font-mono text-xs">
-                  {config.effectiveValue}
-                </td>
-                <td className="px-5 py-4 text-xs text-slate-500">{config.source}</td>
-                <td className="px-5 py-4">
-                  <Badge variant={badgeVariant(config.layer)}>{config.layer}</Badge>
-                </td>
-                <td className="px-5 py-4 text-xs text-slate-500">{config.usedBy}</td>
-                <td className="px-5 py-4">
-                  <Badge variant={badgeVariant(config.status)}>{config.status}</Badge>
-                </td>
-                <td className="px-5 py-4 text-right">
-                  <ChevronRight size={16} className="text-slate-300 group-hover:text-indigo-400 inline-block" />
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className="px-5 py-4 text-right">
+                    <ChevronRight size={16} className="text-slate-300 group-hover:text-indigo-400 inline-block" />
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
+
+        {loading ? <EmptyState message="Loading configurations from backend..." /> : null}
+        {!loading && error ? <EmptyState message={error} tone="error" /> : null}
+        {!loading && !error && filteredConfigs.length === 0 ? (
+          <EmptyState message="No configurations match this search." />
+        ) : null}
       </Card>
 
       <AnimatePresence>
         {selectedRow ? (
-          <ConfigDetailDrawer
-            config={selectedRow}
-            onClose={() => setSelectedRow(null)}
-            onOpenDetail={onOpenDetail}
-            onOpenImpact={onOpenImpact}
-            onProposeChange={onProposeChange}
-          />
-        ) : null}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {isImportOpen ? (
-          <ConfigImportModal
-            scope={scope}
-            onClose={() => setIsImportOpen(false)}
-            onSubmit={(payload) => {
-              setIsImportOpen(false);
-              onImportSubmit?.(payload);
-            }}
-          />
+          <ConfigDetailDrawer config={selectedRow} onClose={() => setSelectedRow(null)} />
         ) : null}
       </AnimatePresence>
     </div>
   );
 }
 
-function ConfigDetailDrawer({ config, onClose, onOpenDetail, onOpenImpact, onProposeChange }) {
+function ComparePanel({ left, right, onClear }) {
+  if (!left && !right) {
+    return (
+      <Card className="p-4 border-dashed bg-slate-50/60">
+        <div className="flex items-center gap-3 text-sm text-slate-500">
+          <GitCompare size={17} className="text-slate-400" />
+          <span>Select two configurations from the table to compare their raw content.</span>
+        </div>
+      </Card>
+    );
+  }
+
+  const rows = left && right ? buildSideBySideDiff(toDiffContent(left), toDiffContent(right)) : [];
+  const changedRows = rows.filter((row) => row.left.tone !== 'same' || row.right.tone !== 'same').length;
+
+  return (
+    <Card className="overflow-hidden border-indigo-100">
+      <div className="px-4 py-3 border-b border-slate-100 bg-indigo-50/40 flex items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <GitCompare size={16} className="text-indigo-500" />
+            <h3 className="text-sm font-bold text-slate-900">Configuration Compare</h3>
+            {left && right ? (
+              <Badge variant={changedRows === 0 ? 'green' : 'orange'}>{changedRows} diff lines</Badge>
+            ) : null}
+          </div>
+          <p className="text-xs text-slate-500 mt-1">
+            Git-style side-by-side diff. Red marks the left-side value, green marks the right-side value.
+          </p>
+        </div>
+        <button
+          onClick={onClear}
+          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50"
+        >
+          Clear
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 border-b border-slate-100">
+        <CompareHeader label="Left" config={left} />
+        <CompareHeader label="Right" config={right} />
+      </div>
+
+      {left && right ? (
+        <div className="overflow-x-auto">
+          <div className="min-w-[860px] grid grid-cols-2 font-mono text-xs">
+            <DiffPane side="left" rows={rows} />
+            <DiffPane side="right" rows={rows} />
+          </div>
+        </div>
+      ) : (
+        <div className="p-8 text-center text-sm text-slate-500">
+          Pick one more configuration to render the side-by-side comparison.
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function CompareHeader({ label, config }) {
+  return (
+    <div className="px-4 py-3 border-r last:border-r-0 border-slate-100">
+      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">{label}</p>
+      {config ? (
+        <div>
+          <p className="font-mono text-sm font-bold text-slate-900 truncate">{config.name}</p>
+          <p className="text-xs text-slate-500 truncate">
+            {config.format} / v{config.version} / {config.status}
+          </p>
+        </div>
+      ) : (
+        <p className="text-sm text-slate-400">No configuration selected</p>
+      )}
+    </div>
+  );
+}
+
+function ConfigDetailDrawer({ config, onClose }) {
   return (
     <>
       <motion.div
@@ -180,13 +232,13 @@ function ConfigDetailDrawer({ config, onClose, onOpenDetail, onOpenImpact, onPro
         animate={{ x: 0 }}
         exit={{ x: '100%' }}
         transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-        className={`absolute right-0 top-0 bottom-0 w-[460px] bg-white shadow-2xl border-l border-slate-200 z-20 overflow-y-auto ${scrollbar.scrollbar}`}
+        className={`absolute right-0 top-0 bottom-0 w-[520px] bg-white shadow-2xl border-l border-slate-200 z-20 overflow-y-auto ${scrollbar.scrollbar}`}
       >
         <div className="p-6">
           <div className="flex items-center justify-between mb-6">
             <div>
               <h3 className="font-bold text-lg text-slate-900">Configuration Detail</h3>
-              <p className="text-xs text-slate-500 mt-1">Source tracing and effective value resolution</p>
+              <p className="text-xs text-slate-500 mt-1">Backend record content and parsed representation</p>
             </div>
             <button onClick={onClose} className="p-1 hover:bg-slate-100 rounded-md">
               <X size={20} className="text-slate-500" />
@@ -196,90 +248,20 @@ function ConfigDetailDrawer({ config, onClose, onOpenDetail, onOpenImpact, onPro
           <div className="space-y-6">
             <div>
               <div className="flex items-center gap-2 flex-wrap mb-3">
-                <span className="font-mono text-lg font-bold text-slate-900">{config.key}</span>
-                {config.badges.map((item) => (
-                  <Badge key={item} variant={badgeVariant(item)}>
-                    {item}
-                  </Badge>
-                ))}
+                <span className="font-mono text-lg font-bold text-slate-900">{config.name}</span>
+                <Badge variant="blue">{config.format}</Badge>
+                <Badge variant={badgeVariant(config.status)}>{config.status}</Badge>
               </div>
-              <p className="text-sm text-slate-600">{config.description}</p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="rounded-lg border border-slate-200 p-3 bg-slate-50">
-                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                  Effective Value
-                </label>
-                <p className="font-mono text-sm text-slate-900 break-all">{config.effectiveValue}</p>
-              </div>
-              <div className="rounded-lg border border-slate-200 p-3 bg-slate-50">
-                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
-                  Raw Value
-                </label>
-                <p className="font-mono text-sm text-slate-700 break-all">{config.rawValue}</p>
+              <div className="grid grid-cols-2 gap-4 text-sm">
+                <MetaField label="Version" value={`v${config.version}`} />
+                <MetaField label="Updated At" value={formatDate(config.updatedAt)} />
+                <MetaField label="Created At" value={formatDate(config.createdAt)} />
+                <MetaField label="Created By" value={config.createdBy ?? 'Not set'} />
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4 text-sm">
-              <MetaField label="Source of Truth" value={config.sourceOfTruth} />
-              <MetaField label="Inherited From" value={config.inheritedFrom} />
-              <MetaField label="Overridden At" value={config.overriddenAt} />
-              <MetaField label="Used By" value={config.usedBy} />
-              <MetaField label="Last Modified By" value={config.lastModifiedBy} />
-              <MetaField label="Last Modified Time" value={config.lastModifiedTime} />
-            </div>
-
-            <div>
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-3">
-                Inheritance Path
-              </label>
-              <div className="space-y-3">
-                {config.lineage.map((step, index) => {
-                  const isLast = index === config.lineage.length - 1;
-                  return (
-                    <div key={`${config.key}-${step.label}`} className="flex items-center gap-3">
-                      <div className="flex flex-col items-center">
-                        <div
-                          className={`w-2.5 h-2.5 rounded-full ${
-                            isLast ? 'bg-emerald-500 ring-4 ring-emerald-100' : 'bg-indigo-400 ring-4 ring-indigo-50'
-                          }`}
-                        />
-                        {!isLast ? <div className="w-0.5 h-7 bg-slate-200" /> : null}
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-xs font-bold text-slate-700">{step.label}</p>
-                        <p className="text-xs text-slate-500">{step.name}</p>
-                      </div>
-                      <div className="font-mono text-[11px] text-slate-700">{step.value}</div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="pt-2 space-y-2">
-              <button
-                onClick={() => onProposeChange?.(config.key)}
-                className="w-full py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2"
-              >
-                <Edit3 size={14} /> Propose value change
-              </button>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  onClick={() => onOpenDetail(config)}
-                  className="w-full py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors"
-                >
-                  Open Full Detail
-                </button>
-                <button
-                  onClick={() => onOpenImpact?.(config.key)}
-                  className="w-full py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors flex items-center justify-center gap-2"
-                >
-                  <Radar size={14} /> View Impact
-                </button>
-              </div>
-            </div>
+            <CodeBlock label="Raw Content" value={config.rawContent} />
+            <CodeBlock label="Parsed Content" value={formatParsedContent(config.parsedContent)} />
           </div>
         </div>
       </motion.div>
@@ -287,11 +269,147 @@ function ConfigDetailDrawer({ config, onClose, onOpenDetail, onOpenImpact, onPro
   );
 }
 
+function CodeBlock({ label, value }) {
+  return (
+    <div>
+      <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2">
+        {label}
+      </label>
+      <pre className="max-h-80 overflow-auto rounded-lg bg-slate-950 text-slate-100 p-4 text-xs leading-6 whitespace-pre-wrap break-words">
+        {value || 'Empty'}
+      </pre>
+    </div>
+  );
+}
+
+function DiffPane({ side, rows }) {
+  return (
+    <div className={side === 'left' ? 'border-r border-slate-100' : ''}>
+      {rows.map((row, index) => {
+        const line = side === 'left' ? row.left : row.right;
+        const marker = diffMarker(line.tone);
+        return (
+          <div
+            key={`${side}-${index}-${line.number}`}
+            className={`grid grid-cols-[48px_28px_minmax(0,1fr)] min-h-8 border-b border-slate-100 ${diffToneClass(line.tone)}`}
+          >
+            <div className={`px-3 py-2 text-right border-r border-slate-100 select-none ${diffGutterClass(line.tone)}`}>
+              {line.number ?? ''}
+            </div>
+            <div className={`px-2 py-2 text-center select-none font-bold ${diffMarkerClass(line.tone)}`}>
+              {marker}
+            </div>
+            <pre className="px-3 py-2 whitespace-pre-wrap break-words text-slate-700">{line.text}</pre>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function EmptyState({ message, tone = 'neutral' }) {
+  return (
+    <div className={`p-8 text-center text-sm ${tone === 'error' ? 'text-rose-600' : 'text-slate-500'}`}>
+      {message}
+    </div>
+  );
+}
+
 function MetaField({ label, value }) {
   return (
     <div>
       <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">{label}</label>
-      <p className="text-slate-700 font-medium">{value}</p>
+      <p className="text-slate-700 font-medium break-words">{value}</p>
     </div>
   );
+}
+
+function buildSearchText(config) {
+  return [
+    config.name,
+    config.format,
+    config.status,
+    config.version,
+    config.rawContent,
+    formatParsedContent(config.parsedContent),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+}
+
+function toDiffContent(config) {
+  return [
+    `name: ${config.name}`,
+    `format: ${config.format}`,
+    `version: ${config.version}`,
+    `status: ${config.status}`,
+    `updatedAt: ${config.updatedAt ?? ''}`,
+    'rawContent:',
+    config.rawContent ?? '',
+  ].join('\n');
+}
+
+function buildSideBySideDiff(leftContent, rightContent) {
+  const leftLines = leftContent.split('\n');
+  const rightLines = rightContent.split('\n');
+  const maxLength = Math.max(leftLines.length, rightLines.length);
+
+  return Array.from({ length: maxLength }, (_, index) => {
+    const leftText = leftLines[index] ?? '';
+    const rightText = rightLines[index] ?? '';
+    const leftMissing = index >= leftLines.length;
+    const rightMissing = index >= rightLines.length;
+    const same = leftText === rightText;
+
+    return {
+      left: {
+        number: leftMissing ? null : index + 1,
+        text: leftText,
+        tone: same ? 'same' : rightMissing ? 'removed' : 'changed-left',
+      },
+      right: {
+        number: rightMissing ? null : index + 1,
+        text: rightText,
+        tone: same ? 'same' : leftMissing ? 'added' : 'changed-right',
+      },
+    };
+  });
+}
+
+function diffToneClass(tone) {
+  if (tone === 'removed' || tone === 'changed-left') return 'bg-rose-50/90';
+  if (tone === 'added' || tone === 'changed-right') return 'bg-emerald-50/90';
+  return 'bg-white';
+}
+
+function diffGutterClass(tone) {
+  if (tone === 'removed' || tone === 'changed-left') return 'bg-rose-100/70 text-rose-500';
+  if (tone === 'added' || tone === 'changed-right') return 'bg-emerald-100/70 text-emerald-600';
+  return 'bg-slate-50 text-slate-400';
+}
+
+function diffMarkerClass(tone) {
+  if (tone === 'removed' || tone === 'changed-left') return 'text-rose-600 bg-rose-100/60';
+  if (tone === 'added' || tone === 'changed-right') return 'text-emerald-700 bg-emerald-100/60';
+  return 'text-slate-300 bg-slate-50';
+}
+
+function diffMarker(tone) {
+  if (tone === 'removed' || tone === 'changed-left') return '-';
+  if (tone === 'added' || tone === 'changed-right') return '+';
+  return ' ';
+}
+
+function formatParsedContent(value) {
+  if (value == null) return '';
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value, null, 2);
+}
+
+function formatDate(value) {
+  if (!value) return 'Not set';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString();
 }

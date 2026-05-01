@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Sidebar } from './components/layout/Sidebar.jsx';
 import { TopBar } from './components/layout/TopBar.jsx';
 import { Toast } from './components/layout/Toast.jsx';
 import { KeyImpactModal } from './components/KeyImpactModal.jsx';
 import { useAutoDismiss } from './hooks/useAutoDismiss.js';
+import { fetchConfigurations } from './api/configurations.js';
 import { configRows } from './data/configs.js';
 import { projectRows } from './data/projects.js';
 import { templateRows } from './data/templates.js';
@@ -27,7 +28,10 @@ export default function PrototypeUI() {
   const [activePage, setActivePage] = useState(PAGES.DASHBOARD);
   const [requestsFilter, setRequestsFilter] = useState('all');
   const [notification, setNotification] = useState(null);
-  const [selectedConfig, setSelectedConfig] = useState(configRows[1]);
+  const [configs, setConfigs] = useState([]);
+  const [configsLoading, setConfigsLoading] = useState(false);
+  const [configsError, setConfigsError] = useState(null);
+  const [selectedConfig] = useState(configRows[1]);
   const [projects, setProjects] = useState(projectRows);
   const [templates, setTemplates] = useState(templateRows);
   const [impactKey, setImpactKey] = useState(null);
@@ -45,14 +49,35 @@ export default function PrototypeUI() {
 
   useAutoDismiss(notification, () => setNotification(null));
 
+  useEffect(() => {
+    let cancelled = false;
+
+    setConfigsLoading(true);
+    setConfigsError(null);
+
+    fetchConfigurations()
+      .then((items) => {
+        if (cancelled) return;
+        setConfigs(items);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setConfigs([]);
+          setConfigsError(`Failed to load configurations: ${error.message}`);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setConfigsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handleApprove = () => {
     setNotification('Configuration approved successfully. Propagating to 12 sites...');
     setActivePage(PAGES.CONFIGURATIONS);
-  };
-
-  const openConfigDetail = (config) => {
-    setSelectedConfig(config);
-    setActivePage(PAGES.CONFIG_DETAIL);
   };
 
   const openRequests = (filter = 'all') => {
@@ -85,13 +110,6 @@ export default function PrototypeUI() {
     );
   };
 
-  const handleImportSubmit = ({ fileName, format, keyCount, scope }) => {
-    const crId = `CR-${Math.floor(Math.random() * 900) + 200}`;
-    setNotification(
-      `${crId} created — imported ${keyCount} key${keyCount === 1 ? '' : 's'} from ${fileName} (${format}) to ${scope.project} / ${scope.site} / ${scope.env}.`,
-    );
-  };
-
   return (
     <div className="flex h-screen bg-white text-slate-900 font-sans selection:bg-indigo-100 selection:text-indigo-900 overflow-hidden">
       <Sidebar activePage={activePage} onNavigate={navigate} />
@@ -118,13 +136,14 @@ export default function PrototypeUI() {
                 activePage={activePage}
                 onNavigate={navigate}
                 onApprove={handleApprove}
-                onOpenConfigDetail={openConfigDetail}
                 onOpenRequests={openRequests}
                 onOpenImpact={openImpact}
                 onProposeChange={openPropose}
-                onImportSubmit={handleImportSubmit}
                 selectedConfig={selectedConfig}
                 requestsFilter={requestsFilter}
+                configs={configs}
+                configsLoading={configsLoading}
+                configsError={configsError}
                 projects={projects}
                 setProjects={setProjects}
                 templates={templates}
@@ -159,13 +178,14 @@ function PageRouter({
   activePage,
   onNavigate,
   onApprove,
-  onOpenConfigDetail,
   onOpenRequests,
   onOpenImpact,
   onProposeChange,
-  onImportSubmit,
   selectedConfig,
   requestsFilter,
+  configs,
+  configsLoading,
+  configsError,
   projects,
   setProjects,
   templates,
@@ -181,11 +201,9 @@ function PageRouter({
     case PAGES.CONFIGURATIONS:
       return (
         <ConfigsList
-          scope={globalScope}
-          onOpenDetail={onOpenConfigDetail}
-          onOpenImpact={onOpenImpact}
-          onProposeChange={onProposeChange}
-          onImportSubmit={onImportSubmit}
+          configs={configs}
+          loading={configsLoading}
+          error={configsError}
         />
       );
     case PAGES.CONFIG_DETAIL:
