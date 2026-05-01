@@ -1,8 +1,6 @@
 export { Dashboard } from './Dashboard.jsx';
 export { Search } from './Search.jsx';
 export { Templates } from './Templates.jsx';
-export { ConfigsList } from './ConfigsList.jsx';
-export { ConfigDetail } from './ConfigDetail.jsx';
 export { Projects } from './Projects.jsx';
 export { Requests } from './Requests.jsx';
 export { Versions } from './Versions.jsx';

@@ -1,21 +1,17 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Sidebar } from './components/layout/Sidebar.jsx';
-import { TopBar } from './components/layout/TopBar.jsx';
 import { Toast } from './components/layout/Toast.jsx';
 import { KeyImpactModal } from './components/KeyImpactModal.jsx';
 import { useAutoDismiss } from './hooks/useAutoDismiss.js';
 import { fetchConfigurations } from './api/configurations.js';
 import { createTemplate, fetchTemplates } from './api/templates.js';
-import { configRows } from './data/configs.js';
 import { projectRows } from './data/projects.js';
 import { templateRows } from './data/templates.js';
-import { PAGES, isScopeAware } from './data/navigation.js';
+import { PAGES } from './data/navigation.js';
 import scrollbar from './styles/scrollbar.module.css';
 import {
   Admin,
-  ConfigDetail,
-  ConfigsList,
   Dashboard,
   Export,
   Projects,
@@ -34,7 +30,6 @@ export default function PrototypeUI() {
   const [configsError, setConfigsError] = useState(null);
   const [templatesLoading, setTemplatesLoading] = useState(false);
   const [templatesError, setTemplatesError] = useState(null);
-  const [selectedConfig] = useState(configRows[1]);
   const [projects, setProjects] = useState(projectRows);
   const [templates, setTemplates] = useState(templateRows);
   const [impactKey, setImpactKey] = useState(null);
@@ -113,7 +108,7 @@ export default function PrototypeUI() {
 
   const handleApprove = () => {
     setNotification('Configuration approved successfully. Propagating to 12 sites...');
-    setActivePage(PAGES.CONFIGURATIONS);
+    setActivePage(PAGES.SEARCH);
   };
 
   const openRequests = (filter = 'all') => {
@@ -151,13 +146,6 @@ export default function PrototypeUI() {
       <Sidebar activePage={activePage} onNavigate={navigate} />
 
       <main className="flex-1 flex flex-col relative overflow-hidden bg-slate-50/30">
-        <TopBar
-          scopeAware={isScopeAware(activePage)}
-          scope={globalScope}
-          projects={projects}
-          onScopeChange={setGlobalScope}
-        />
-
         <div className={`flex-1 p-8 overflow-y-auto ${scrollbar.scrollbar}`}>
           <AnimatePresence mode="wait">
             <motion.div
@@ -175,7 +163,6 @@ export default function PrototypeUI() {
                 onOpenRequests={openRequests}
                 onOpenImpact={openImpact}
                 onProposeChange={openPropose}
-                selectedConfig={selectedConfig}
                 requestsFilter={requestsFilter}
                 configs={configs}
                 configsLoading={configsLoading}
@@ -220,7 +207,6 @@ function PageRouter({
   onOpenRequests,
   onOpenImpact,
   onProposeChange,
-  selectedConfig,
   requestsFilter,
   configs,
   configsLoading,
@@ -239,21 +225,14 @@ function PageRouter({
     case PAGES.DASHBOARD:
       return <Dashboard onNavigate={onNavigate} onOpenRequests={onOpenRequests} />;
     case PAGES.SEARCH:
-      return <Search scope={globalScope} projects={projects} templates={templates} />;
-    case PAGES.CONFIGURATIONS:
       return (
-        <ConfigsList
+        <Search
+          scope={globalScope}
           configs={configs}
-          loading={configsLoading}
-          error={configsError}
-        />
-      );
-    case PAGES.CONFIG_DETAIL:
-      return (
-        <ConfigDetail
-          config={selectedConfig}
-          onOpenImpact={onOpenImpact}
-          onProposeChange={onProposeChange}
+          configsLoading={configsLoading}
+          configsError={configsError}
+          projects={projects}
+          templates={templates}
         />
       );
     case PAGES.TEMPLATES:
