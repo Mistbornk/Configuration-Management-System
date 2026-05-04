@@ -1,23 +1,22 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Sidebar } from './components/layout/Sidebar.jsx';
-import { TopBar } from './components/layout/TopBar.jsx';
 import { Toast } from './components/layout/Toast.jsx';
 import { KeyImpactModal } from './components/KeyImpactModal.jsx';
 import { useAutoDismiss } from './hooks/useAutoDismiss.js';
-import { configRows } from './data/configs.js';
+import { fetchConfigurations } from './api/configurations.js';
+import { createTemplate, fetchTemplates } from './api/templates.js';
 import { projectRows } from './data/projects.js';
 import { templateRows } from './data/templates.js';
-import { PAGES, isScopeAware } from './data/navigation.js';
+import { PAGES } from './data/navigation.js';
 import scrollbar from './styles/scrollbar.module.css';
 import {
   Admin,
-  ConfigDetail,
-  ConfigsList,
   Dashboard,
   Export,
   Projects,
   Requests,
+  Search,
   Templates,
   Versions,
 } from './pages/index.js';
@@ -26,7 +25,11 @@ export default function PrototypeUI() {
   const [activePage, setActivePage] = useState(PAGES.DASHBOARD);
   const [requestsFilter, setRequestsFilter] = useState('all');
   const [notification, setNotification] = useState(null);
-  const [selectedConfig, setSelectedConfig] = useState(configRows[1]);
+  const [configs, setConfigs] = useState([]);
+  const [configsLoading, setConfigsLoading] = useState(false);
+  const [configsError, setConfigsError] = useState(null);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+  const [templatesError, setTemplatesError] = useState(null);
   const [projects, setProjects] = useState(projectRows);
   const [templates, setTemplates] = useState(templateRows);
   const [impactKey, setImpactKey] = useState(null);
@@ -44,14 +47,68 @@ export default function PrototypeUI() {
 
   useAutoDismiss(notification, () => setNotification(null));
 
-  const handleApprove = () => {
-    setNotification('Configuration approved successfully. Propagating to 12 sites...');
-    setActivePage(PAGES.CONFIGURATIONS);
+  useEffect(() => {
+    let cancelled = false;
+
+    setConfigsLoading(true);
+    setConfigsError(null);
+
+    fetchConfigurations()
+      .then((items) => {
+        if (cancelled) return;
+        setConfigs(items);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setConfigs([]);
+          setConfigsError(`Failed to load configurations: ${error.message}`);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setConfigsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    setTemplatesLoading(true);
+    setTemplatesError(null);
+
+    fetchTemplates()
+      .then((items) => {
+        if (cancelled) return;
+        setTemplates(items);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setTemplates([]);
+          setTemplatesError(`Failed to load templates: ${error.message}`);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setTemplatesLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleCreateTemplate = async (payload) => {
+    const created = await createTemplate(payload);
+    setTemplates((current) => [created, ...current]);
+    setNotification(`Template "${created.name}" created.`);
+    return created;
   };
 
-  const openConfigDetail = (config) => {
-    setSelectedConfig(config);
-    setActivePage(PAGES.CONFIG_DETAIL);
+  const handleApprove = () => {
+    setNotification('Configuration approved successfully. Propagating to 12 sites...');
+    setActivePage(PAGES.SEARCH);
   };
 
   const openRequests = (filter = 'all') => {
@@ -84,25 +141,11 @@ export default function PrototypeUI() {
     );
   };
 
-  const handleImportSubmit = ({ fileName, format, keyCount, scope }) => {
-    const crId = `CR-${Math.floor(Math.random() * 900) + 200}`;
-    setNotification(
-      `${crId} created — imported ${keyCount} key${keyCount === 1 ? '' : 's'} from ${fileName} (${format}) to ${scope.project} / ${scope.site} / ${scope.env}.`,
-    );
-  };
-
   return (
     <div className="flex h-screen bg-white text-slate-900 font-sans selection:bg-indigo-100 selection:text-indigo-900 overflow-hidden">
       <Sidebar activePage={activePage} onNavigate={navigate} />
 
       <main className="flex-1 flex flex-col relative overflow-hidden bg-slate-50/30">
-        <TopBar
-          scopeAware={isScopeAware(activePage)}
-          scope={globalScope}
-          projects={projects}
-          onScopeChange={setGlobalScope}
-        />
-
         <div className={`flex-1 p-8 overflow-y-auto ${scrollbar.scrollbar}`}>
           <AnimatePresence mode="wait">
             <motion.div
@@ -117,20 +160,23 @@ export default function PrototypeUI() {
                 activePage={activePage}
                 onNavigate={navigate}
                 onApprove={handleApprove}
-                onOpenConfigDetail={openConfigDetail}
                 onOpenRequests={openRequests}
                 onOpenImpact={openImpact}
                 onProposeChange={openPropose}
-                onImportSubmit={handleImportSubmit}
-                selectedConfig={selectedConfig}
                 requestsFilter={requestsFilter}
+                configs={configs}
+                configsLoading={configsLoading}
+                configsError={configsError}
                 projects={projects}
                 setProjects={setProjects}
-                templates={templates}
-                setTemplates={setTemplates}
-                setNotification={setNotification}
-                globalScope={globalScope}
-              />
+          templates={templates}
+          setTemplates={setTemplates}
+          templatesLoading={templatesLoading}
+          templatesError={templatesError}
+          onCreateTemplate={handleCreateTemplate}
+          setNotification={setNotification}
+          globalScope={globalScope}
+        />
             </motion.div>
           </AnimatePresence>
         </div>
@@ -158,39 +204,35 @@ function PageRouter({
   activePage,
   onNavigate,
   onApprove,
-  onOpenConfigDetail,
   onOpenRequests,
   onOpenImpact,
   onProposeChange,
-  onImportSubmit,
-  selectedConfig,
   requestsFilter,
+  configs,
+  configsLoading,
+  configsError,
   projects,
   setProjects,
   templates,
   setTemplates,
+  templatesLoading,
+  templatesError,
+  onCreateTemplate,
   setNotification,
   globalScope,
 }) {
   switch (activePage) {
     case PAGES.DASHBOARD:
       return <Dashboard onNavigate={onNavigate} onOpenRequests={onOpenRequests} />;
-    case PAGES.CONFIGURATIONS:
+    case PAGES.SEARCH:
       return (
-        <ConfigsList
+        <Search
           scope={globalScope}
-          onOpenDetail={onOpenConfigDetail}
-          onOpenImpact={onOpenImpact}
-          onProposeChange={onProposeChange}
-          onImportSubmit={onImportSubmit}
-        />
-      );
-    case PAGES.CONFIG_DETAIL:
-      return (
-        <ConfigDetail
-          config={selectedConfig}
-          onOpenImpact={onOpenImpact}
-          onProposeChange={onProposeChange}
+          configs={configs}
+          configsLoading={configsLoading}
+          configsError={configsError}
+          projects={projects}
+          templates={templates}
         />
       );
     case PAGES.TEMPLATES:
@@ -198,6 +240,9 @@ function PageRouter({
         <Templates
           templates={templates}
           setTemplates={setTemplates}
+          loading={templatesLoading}
+          error={templatesError}
+          onCreateTemplate={onCreateTemplate}
           projects={projects}
           setProjects={setProjects}
           setNotification={setNotification}
