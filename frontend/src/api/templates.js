@@ -1,35 +1,26 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080';
+import { httpRequest } from '../lib/httpClient.js';
 
-export async function fetchTemplates() {
-  const response = await fetch(`${API_BASE_URL}/api/templates`, {
+export async function fetchTemplates(token) {
+  const templates = await httpRequest('/api/templates', {
+    method: 'GET',
+    token,
     headers: {
       Accept: 'application/json',
     },
   });
-
-  if (!response.ok) {
-    throw new Error(`Request failed: ${response.status} ${response.statusText}`);
-  }
-
-  const templates = await response.json();
   return templates.map(normalizeTemplate);
 }
 
-export async function createTemplate({ name, format, rawContent, createdBy = null }) {
-  const response = await fetch(`${API_BASE_URL}/api/templates`, {
+export async function createTemplate({ name, format, rawContent, createdBy = null }, token) {
+  const createdTemplate = await httpRequest('/api/templates', {
     method: 'POST',
+    token,
     headers: {
       Accept: 'application/json',
-      'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ name, format, rawContent, createdBy }),
+    body: { name, format, rawContent, createdBy },
   });
-
-  if (!response.ok) {
-    throw new Error(`Request failed: ${response.status} ${response.statusText}`);
-  }
-
-  return normalizeTemplate(await response.json());
+  return normalizeTemplate(createdTemplate);
 }
 
 export function normalizeTemplate(template) {

@@ -48,7 +48,7 @@ function buildNavigationAccess(roles) {
 }
 
 export default function PrototypeUI() {
-  const { user, roles, logout, roleOptions, listAdminUsers, updateAdminUserRoles } = useAuth();
+  const { user, roles, token, logout, roleOptions, listAdminUsers, updateAdminUserRoles } = useAuth();
   const access = useMemo(() => buildNavigationAccess(roles), [roles]);
 
   const [activePage, setActivePage] = useState(PAGES.DASHBOARD);
@@ -114,7 +114,7 @@ export default function PrototypeUI() {
     setTemplatesLoading(true);
     setTemplatesError(null);
 
-    fetchTemplates()
+    fetchTemplates(token)
       .then((items) => {
         if (cancelled) return;
         setTemplates(items);
@@ -132,10 +132,10 @@ export default function PrototypeUI() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [token]);
 
   const handleCreateTemplate = async (payload) => {
-    const created = await createTemplate(payload);
+    const created = await createTemplate(payload, token);
     setTemplates((current) => [created, ...current]);
     setNotification(`Template "${created.name}" created.`);
     return created;
