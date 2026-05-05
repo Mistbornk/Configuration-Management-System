@@ -12,7 +12,6 @@ public record RegisterRequest(
         String username,
 
         @NotBlank(message = "password is required")
-        @Size(min = 8, message = "password must be at least 8 characters")
         @Size(max = 100, message = "password must be at most 100 characters")
         String password,
 

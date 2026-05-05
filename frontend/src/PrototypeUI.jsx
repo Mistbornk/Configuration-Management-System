@@ -48,7 +48,7 @@ function buildNavigationAccess(roles) {
 }
 
 export default function PrototypeUI() {
-  const { user, roles, token, logout, roleOptions, listAdminUsers, updateAdminUserRoles } = useAuth();
+  const { user, roles, token, logout, roleOptions, listAdminUsers, updateAdminUserRoles, savedAccounts, switchAccount } = useAuth();
   const access = useMemo(() => buildNavigationAccess(roles), [roles]);
 
   const [activePage, setActivePage] = useState(PAGES.DASHBOARD);
@@ -188,6 +188,8 @@ export default function PrototypeUI() {
         groups={access.groups}
         user={user}
         roles={roles}
+        savedAccounts={savedAccounts}
+        onSwitchAccount={switchAccount}
         onLogout={logout}
       />
 

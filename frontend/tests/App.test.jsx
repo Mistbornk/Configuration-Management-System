@@ -136,6 +136,27 @@ describe('App auth + workspace integration', () => {
     expect(stored.token).toBe('valid-token');
   });
 
+  it('supports quick admin test sign-in', async () => {
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Admin_Test' }));
+
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        'http://localhost:8080/api/auth/login',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            username: 'admin',
+            password: 'admin',
+          }),
+        }),
+      );
+    });
+  });
+
   it('shows backend configuration data in Search after login', async () => {
     render(<App />);
 
