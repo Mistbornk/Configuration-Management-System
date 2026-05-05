@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -92,6 +93,12 @@ class ConfigurationControllerTest {
     }
 
     @Test
+    void returnsNotFoundForMissingConfiguration() throws Exception {
+        mockMvc.perform(get("/api/configurations/{id}", CONFIGURATION_ID))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void updatesConfiguration() throws Exception {
         configurationService.configurations.add(configurationService.sampleConfiguration());
 
@@ -114,6 +121,53 @@ class ConfigurationControllerTest {
     }
 
     @Test
+    void rejectsInvalidUpdateRequest() throws Exception {
+        configurationService.configurations.add(configurationService.sampleConfiguration());
+
+        mockMvc.perform(put("/api/configurations/{id}", CONFIGURATION_ID)
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "",
+                                  "format": "yaml",
+                                  "rawContent": "",
+                                  "status": "draft"
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void rejectsInvalidConfigurationRawContent() throws Exception {
+        mockMvc.perform(post("/api/configurations")
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "broken.json",
+                                  "format": "json",
+                                  "rawContent": "{",
+                                  "status": "draft"
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void returnsNotFoundWhenUpdatingMissingConfiguration() throws Exception {
+        mockMvc.perform(put("/api/configurations/{id}", CONFIGURATION_ID)
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "payment-service-production",
+                                  "format": "json",
+                                  "rawContent": "{\\"service\\":{\\"replicas\\":5}}",
+                                  "status": "active"
+                                }
+                                """))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void archivesConfiguration() throws Exception {
         configurationService.configurations.add(configurationService.sampleConfiguration());
 
@@ -121,6 +175,12 @@ class ConfigurationControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(CONFIGURATION_ID.toString()))
                 .andExpect(jsonPath("$.status").value("archived"));
+    }
+
+    @Test
+    void returnsNotFoundWhenArchivingMissingConfiguration() throws Exception {
+        mockMvc.perform(delete("/api/configurations/{id}", CONFIGURATION_ID))
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -159,6 +219,20 @@ class ConfigurationControllerTest {
     }
 
     @Test
+    void rejectsTemplatePropertiesFormat() throws Exception {
+        mockMvc.perform(post("/api/templates")
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "db-base.properties",
+                                  "format": "properties",
+                                  "rawContent": "db.timeout=30s"
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void listsTemplateFragments() throws Exception {
         configurationService.templates.add(configurationService.sampleTemplate());
 
@@ -167,6 +241,23 @@ class ConfigurationControllerTest {
                 .andExpect(jsonPath("$[0].id").value(CONFIGURATION_ID.toString()))
                 .andExpect(jsonPath("$[0].kind").value("template"))
                 .andExpect(jsonPath("$[0].name").value("db-base.yaml"));
+    }
+
+    @Test
+    void getsTemplateFragmentById() throws Exception {
+        configurationService.templates.add(configurationService.sampleTemplate());
+
+        mockMvc.perform(get("/api/templates/{id}", CONFIGURATION_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(CONFIGURATION_ID.toString()))
+                .andExpect(jsonPath("$.kind").value("template"))
+                .andExpect(jsonPath("$.parsedContent.db.timeout").value("30s"));
+    }
+
+    @Test
+    void returnsNotFoundForMissingTemplateFragment() throws Exception {
+        mockMvc.perform(get("/api/templates/{id}", CONFIGURATION_ID))
+                .andExpect(status().isNotFound());
     }
 
     @TestConfiguration
@@ -218,6 +309,10 @@ class ConfigurationControllerTest {
 
         @Override
         public Configuration createTemplate(TemplateCreateRequest request) {
+            if (request.format() == ConfigurationFormat.properties) {
+                throw new ResponseStatusException(BAD_REQUEST, "Template format must be yaml or json");
+            }
+
             Configuration configuration = new Configuration(
                     request.name(),
                     request.format(),
