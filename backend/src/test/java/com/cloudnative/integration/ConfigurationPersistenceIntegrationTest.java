@@ -3,17 +3,24 @@ package com.cloudnative.integration;
 import com.cloudnative.configuration.Configuration;
 import com.cloudnative.configuration.ConfigurationFormat;
 import com.cloudnative.configuration.ConfigurationKind;
+import com.cloudnative.configuration.ConfigurationContentParser;
+import com.cloudnative.configuration.JpaConfigurationService;
 import com.cloudnative.configuration.ConfigurationRepository;
 import com.cloudnative.configuration.ConfigurationService;
 import com.cloudnative.configuration.ConfigurationStatus;
 import com.cloudnative.configuration.dto.ConfigurationCreateRequest;
 import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
 import com.cloudnative.configuration.dto.TemplateCreateRequest;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
@@ -25,12 +32,17 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@DataJpaTest
 @Testcontainers
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Import({
+        ConfigurationPersistenceIntegrationTest.TestConfig.class,
+        ConfigurationContentParser.class,
+        JpaConfigurationService.class
+})
 @TestPropertySource(properties = {
         "spring.flyway.enabled=true",
-        "spring.jpa.hibernate.ddl-auto=validate",
-        "spring.jpa.open-in-view=false"
+        "spring.jpa.hibernate.ddl-auto=validate"
 })
 class ConfigurationPersistenceIntegrationTest {
 
@@ -52,6 +64,14 @@ class ConfigurationPersistenceIntegrationTest {
 
     @PersistenceContext
     private EntityManager entityManager;
+
+    @TestConfiguration
+    static class TestConfig {
+        @Bean
+        ObjectMapper objectMapper() {
+            return new ObjectMapper();
+        }
+    }
 
     @Test
     void createsConfigurationAndPersistsParsedContentWithConfigurationKind() {

@@ -68,8 +68,7 @@ class ConfigurationContentParserTest {
     @Test
     void rejectsInvalidYamlContent() {
         assertThatThrownBy(() -> parser.parse(ConfigurationFormat.yaml, """
-                service:
-                  - invalid:
+                service: [unclosed
                 """))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("400 BAD_REQUEST");
