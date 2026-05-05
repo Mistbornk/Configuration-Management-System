@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -32,6 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest({ConfigurationController.class, TemplateController.class})
 @Import(ConfigurationControllerTest.TestConfig.class)
+@AutoConfigureMockMvc(addFilters = false)
 class ConfigurationControllerTest {
 
     private static final UUID CONFIGURATION_ID = UUID.fromString("5b69bb26-b211-41fb-8f1a-b67d1312ce3a");
