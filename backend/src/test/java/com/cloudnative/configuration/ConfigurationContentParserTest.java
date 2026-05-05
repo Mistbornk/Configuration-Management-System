@@ -44,8 +44,33 @@ class ConfigurationContentParserTest {
     }
 
     @Test
+    void parsesPropertiesContentWithCommentsAndBlankLines() {
+        JsonNode parsed = parser.parse(ConfigurationFormat.properties, """
+                # service settings
+
+                service.replicas=7
+
+                ! feature flag
+                feature.enabled=true
+                """);
+
+        assertThat(parsed.path("service").path("replicas").asText()).isEqualTo("7");
+        assertThat(parsed.path("feature").path("enabled").asText()).isEqualTo("true");
+    }
+
+    @Test
     void rejectsInvalidJsonContent() {
         assertThatThrownBy(() -> parser.parse(ConfigurationFormat.json, "{"))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("400 BAD_REQUEST");
+    }
+
+    @Test
+    void rejectsInvalidYamlContent() {
+        assertThatThrownBy(() -> parser.parse(ConfigurationFormat.yaml, """
+                service:
+                  - invalid:
+                """))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("400 BAD_REQUEST");
     }
