@@ -11,7 +11,7 @@ class UserAuthMigrationTest {
 
     @Test
     void authMigrationAddsPasswordAndLoginColumnsAndDropsEmailForUsers() throws Exception {
-        ClassPathResource migration = new ClassPathResource("db/migration/V3__add_user_auth_columns.sql");
+        ClassPathResource migration = new ClassPathResource("db/migration/V4__add_user_auth_columns.sql");
         String sql = migration.getContentAsString(StandardCharsets.UTF_8);
 
         assertThat(sql)
