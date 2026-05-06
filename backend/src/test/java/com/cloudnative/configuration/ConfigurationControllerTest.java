@@ -3,6 +3,7 @@ package com.cloudnative.configuration;
 import com.cloudnative.configuration.dto.ConfigurationCreateRequest;
 import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
 import com.cloudnative.configuration.dto.TemplateCreateRequest;
+import com.cloudnative.configuration.dto.TemplateUpdateRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -269,6 +270,37 @@ class ConfigurationControllerTest {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    void updatesTemplateFragment() throws Exception {
+        configurationService.templates.add(configurationService.sampleTemplate());
+
+        mockMvc.perform(put("/api/templates/{id}", CONFIGURATION_ID)
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "db-prod.json",
+                                  "format": "json",
+                                  "rawContent": "{\\"db\\":{\\"timeout\\":\\"60s\\"}}",
+                                  "templateTypeId": "%s",
+                                  "status": "active"
+                                }
+                                """.formatted(TEMPLATE_TYPE_ID)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(CONFIGURATION_ID.toString()))
+                .andExpect(jsonPath("$.name").value("db-prod.json"))
+                .andExpect(jsonPath("$.format").value("json"))
+                .andExpect(jsonPath("$.status").value("active"))
+                .andExpect(jsonPath("$.parsedContent.db.timeout").value("60s"));
+    }
+
+    @Test
+    void deletesTemplateFragment() throws Exception {
+        configurationService.templates.add(configurationService.sampleTemplate());
+
+        mockMvc.perform(delete("/api/templates/{id}", CONFIGURATION_ID))
+                .andExpect(status().isNoContent());
+    }
+
     @TestConfiguration
     static class TestConfig {
         @Bean
@@ -366,6 +398,26 @@ class ConfigurationControllerTest {
                     .filter(configuration -> id.equals(configuration.getId()))
                     .findFirst()
                     .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Template not found"));
+        }
+
+        @Override
+        public Configuration updateTemplate(UUID id, TemplateUpdateRequest request) {
+            Configuration template = findTemplateById(id);
+            template.updateTemplate(
+                    request.name(),
+                    request.format(),
+                    request.rawContent(),
+                    parse(request.format(), request.rawContent()),
+                    sampleTemplateType(),
+                    request.status()
+            );
+            return template;
+        }
+
+        @Override
+        public void deleteTemplate(UUID id) {
+            Configuration template = findTemplateById(id);
+            templates.remove(template);
         }
 
         @Override

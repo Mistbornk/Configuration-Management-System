@@ -18,6 +18,7 @@ import { auditSessions } from '../data/audits.js';
 import { changeRequestRows } from '../data/changeRequests.js';
 import { templateRows } from '../data/templates.js';
 import { badgeVariant } from '../lib/badgeVariant.js';
+import { formatConfigContent, formatParsedContent } from '../lib/formatConfigContent.js';
 
 const SEARCH_MODES = {
   GLOBAL: 'global',
@@ -528,7 +529,7 @@ function SelectedFileViewer({ record, onClose }) {
             </div>
             <div className="grid grid-cols-1 xl:grid-cols-2">
               <CodePanel title="Raw content" content={record.diffContent} dark />
-              <CodePanel title="Parsed content" content={JSON.stringify(record.parsedContent ?? {}, null, 2)} />
+              <CodePanel title="Parsed content" content={formatParsedContent(record.parsedContent)} />
             </div>
           </div>
           {record.keys?.length ? (
@@ -659,7 +660,7 @@ function buildSearchRecords({ configs, projects, templates }) {
     project: inferBackendProject(config),
     site: 'Global',
     env: inferBackendEnv(config),
-    diffContent: config.rawContent ?? JSON.stringify(config.parsedContent ?? {}, null, 2),
+    diffContent: formatConfigContent(config.format, config.rawContent, config.parsedContent),
     rawContent: config.rawContent,
     parsedContent: config.parsedContent,
   }));
@@ -680,7 +681,7 @@ function buildSearchRecords({ configs, projects, templates }) {
     project: null,
     site: null,
     env: null,
-    diffContent: template.rawContent ?? JSON.stringify(template.parsedContent ?? {}, null, 2),
+    diffContent: formatConfigContent(template.format, template.rawContent, template.parsedContent),
     rawContent: template.rawContent,
     parsedContent: template.parsedContent,
   }));

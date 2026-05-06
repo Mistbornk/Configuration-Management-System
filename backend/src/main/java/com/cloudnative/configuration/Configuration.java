@@ -116,6 +116,18 @@ public class Configuration {
         this.status = status;
     }
 
+    public void updateTemplate(
+            String name,
+            ConfigurationFormat format,
+            String rawContent,
+            JsonNode parsedContent,
+            TemplateType templateType,
+            ConfigurationStatus status
+    ) {
+        update(name, format, rawContent, parsedContent, status);
+        this.templateType = templateType;
+    }
+
     public void archive() {
         this.status = ConfigurationStatus.archived;
     }

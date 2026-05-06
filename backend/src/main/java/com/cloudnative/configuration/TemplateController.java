@@ -2,12 +2,15 @@ package com.cloudnative.configuration;
 
 import com.cloudnative.configuration.dto.TemplateCreateRequest;
 import com.cloudnative.configuration.dto.TemplateResponse;
+import com.cloudnative.configuration.dto.TemplateUpdateRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -45,5 +48,19 @@ public class TemplateController {
     @GetMapping("/{id}")
     public TemplateResponse findById(@PathVariable UUID id) {
         return templateMetadataService.describe(configurationService.findTemplateById(id));
+    }
+
+    @PutMapping("/{id}")
+    public TemplateResponse update(
+            @PathVariable UUID id,
+            @Valid @RequestBody TemplateUpdateRequest request
+    ) {
+        return templateMetadataService.describe(configurationService.updateTemplate(id, request));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(@PathVariable UUID id) {
+        configurationService.deleteTemplate(id);
+        return ResponseEntity.noContent().build();
     }
 }

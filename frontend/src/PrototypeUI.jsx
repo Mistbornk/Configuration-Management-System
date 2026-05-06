@@ -5,7 +5,13 @@ import { Toast } from './components/layout/Toast.jsx';
 import { KeyImpactModal } from './components/KeyImpactModal.jsx';
 import { useAutoDismiss } from './hooks/useAutoDismiss.js';
 import { fetchConfigurations } from './api/configurations.js';
-import { createTemplate, fetchTemplateTypes, fetchTemplates } from './api/templates.js';
+import {
+  createTemplate,
+  deleteTemplate,
+  fetchTemplateTypes,
+  fetchTemplates,
+  updateTemplate,
+} from './api/templates.js';
 import { createProject, fetchProjects } from './api/projects.js';
 import { projectRows } from './data/projects.js';
 import { templateRows } from './data/templates.js';
@@ -202,6 +208,21 @@ export default function PrototypeUI() {
     return created;
   };
 
+  const handleUpdateTemplate = async (payload) => {
+    const updated = await updateTemplate(payload, token);
+    setTemplates((current) => current.map((template) => (
+      template.id === updated.id ? updated : template
+    )));
+    setNotification(`Template "${updated.name}" updated.`);
+    return updated;
+  };
+
+  const handleDeleteTemplate = async (templateId) => {
+    await deleteTemplate(templateId, token);
+    setTemplates((current) => current.filter((template) => template.id !== templateId));
+    setNotification('Template deleted.');
+  };
+
   const handleCreateProject = async (payload) => {
     const created = await createProject(payload, token);
     setProjects((current) => [created, ...current]);
@@ -292,6 +313,8 @@ export default function PrototypeUI() {
                 templateTypes={templateTypes}
                 templateTypesError={templateTypesError}
                 onCreateTemplate={handleCreateTemplate}
+                onUpdateTemplate={handleUpdateTemplate}
+                onDeleteTemplate={handleDeleteTemplate}
                 onCreateProject={handleCreateProject}
                 projectsLoading={projectsLoading}
                 projectsError={projectsError}
@@ -348,6 +371,8 @@ function PageRouter({
   templateTypes,
   templateTypesError,
   onCreateTemplate,
+  onUpdateTemplate,
+  onDeleteTemplate,
   onCreateProject,
   projectsLoading,
   projectsError,
@@ -384,6 +409,8 @@ function PageRouter({
           loading={templatesLoading}
           error={templatesError}
           onCreateTemplate={onCreateTemplate}
+          onUpdateTemplate={onUpdateTemplate}
+          onDeleteTemplate={onDeleteTemplate}
           templateTypes={templateTypes}
           templateTypesError={templateTypesError}
           projects={projects}

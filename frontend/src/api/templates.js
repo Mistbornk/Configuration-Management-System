@@ -23,6 +23,25 @@ export async function createTemplate({ name, format, rawContent, templateTypeId,
   return normalizeTemplate(createdTemplate);
 }
 
+export async function updateTemplate({ id, name, format, rawContent, templateTypeId, status }, token) {
+  const updatedTemplate = await httpRequest(`/api/templates/${id}`, {
+    method: 'PUT',
+    token,
+    headers: {
+      Accept: 'application/json',
+    },
+    body: { name, format, rawContent, templateTypeId, status },
+  });
+  return normalizeTemplate(updatedTemplate);
+}
+
+export async function deleteTemplate(id, token) {
+  await httpRequest(`/api/templates/${id}`, {
+    method: 'DELETE',
+    token,
+  });
+}
+
 export function normalizeTemplate(template) {
   const keys = Array.isArray(template.keyPaths)
     ? template.keyPaths.map((key) => ({ key, defaultValue: lookupValue(template.parsedContent, key), overridable: true }))
