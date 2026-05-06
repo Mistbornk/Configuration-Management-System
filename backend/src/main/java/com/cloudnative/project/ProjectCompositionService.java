@@ -3,13 +3,19 @@ package com.cloudnative.project;
 import com.cloudnative.configuration.Configuration;
 import com.cloudnative.configuration.ConfigurationKind;
 import com.cloudnative.configuration.ConfigurationRepository;
+import com.cloudnative.configuration.TemplateKeyPathExtractor;
 import com.cloudnative.configuration.TemplateType;
 import com.cloudnative.configuration.TemplateTypeRepository;
 import com.cloudnative.configuration.dto.TemplateTypeResponse;
 import com.cloudnative.identity.role.Project;
 import com.cloudnative.identity.role.ProjectRepository;
+import com.cloudnative.identity.role.Scope;
+import com.cloudnative.identity.role.ScopeRepository;
+import com.cloudnative.project.dto.ProjectConfigSectionResponse;
 import com.cloudnative.project.dto.ProjectCreateRequest;
 import com.cloudnative.project.dto.ProjectResponse;
+import com.cloudnative.project.dto.ProjectScopeConfigResponse;
+import com.cloudnative.project.dto.ProjectScopeResponse;
 import com.cloudnative.project.dto.ProjectTemplateSelectionRequest;
 import com.cloudnative.project.dto.ProjectTemplateSelectionResponse;
 import org.springframework.stereotype.Service;
@@ -36,17 +42,23 @@ public class ProjectCompositionService {
     private final ConfigurationRepository configurationRepository;
     private final TemplateTypeRepository templateTypeRepository;
     private final ProjectConfigurationSourceRepository sourceRepository;
+    private final ScopeRepository scopeRepository;
+    private final TemplateKeyPathExtractor keyPathExtractor;
 
     public ProjectCompositionService(
             ProjectRepository projectRepository,
             ConfigurationRepository configurationRepository,
             TemplateTypeRepository templateTypeRepository,
-            ProjectConfigurationSourceRepository sourceRepository
+            ProjectConfigurationSourceRepository sourceRepository,
+            ScopeRepository scopeRepository,
+            TemplateKeyPathExtractor keyPathExtractor
     ) {
         this.projectRepository = projectRepository;
         this.configurationRepository = configurationRepository;
         this.templateTypeRepository = templateTypeRepository;
         this.sourceRepository = sourceRepository;
+        this.scopeRepository = scopeRepository;
+        this.keyPathExtractor = keyPathExtractor;
     }
 
     @Transactional(readOnly = true)
@@ -61,6 +73,34 @@ public class ProjectCompositionService {
         return toResponse(findProject(id));
     }
 
+    @Transactional(readOnly = true)
+    public ProjectScopeConfigResponse findScopeConfig(UUID projectId, UUID scopeId) {
+        Project project = findProject(projectId);
+        Scope scope = scopeRepository.findByIdAndProjectIdWithSiteAndEnvironment(scopeId, projectId)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Project scope not found"));
+
+        List<ProjectConfigurationSource> sources = sourceRepository.findByScopeIdAndEnabledTrueOrderByPriorityAsc(scopeId);
+        List<UUID> templateIds = sources.stream()
+                .map(ProjectConfigurationSource::getTemplateConfigId)
+                .toList();
+
+        Map<UUID, Configuration> templateById = configurationRepository.findAllById(templateIds).stream()
+                .collect(Collectors.toMap(Configuration::getId, Function.identity()));
+
+        List<ProjectConfigSectionResponse> sections = sources.stream()
+                .map(source -> toConfigSection(source, templateById.get(source.getTemplateConfigId())))
+                .filter(section -> section != null)
+                .toList();
+
+        return new ProjectScopeConfigResponse(
+                project.getId(),
+                project.getProjectCode(),
+                project.getProjectName(),
+                ProjectScopeResponse.from(scope, sources.size()),
+                sections
+        );
+    }
+
     @Transactional
     public ProjectResponse create(ProjectCreateRequest request) {
         if (projectRepository.existsByProjectCode(request.projectCode())) {
@@ -68,14 +108,17 @@ public class ProjectCompositionService {
         }
 
         Project project = projectRepository.save(new Project(request.projectCode(), request.projectName()));
-        replaceTemplateSelections(project.getId(), request.templateSelections());
+        Scope defaultScope = scopeRepository.save(new Scope(project.getId()));
+        replaceTemplateSelections(project.getId(), defaultScope.getId(), request.templateSelections());
         return toResponse(project);
     }
 
     @Transactional
     public ProjectResponse updateTemplates(UUID projectId, ProjectTemplateSelectionRequest request) {
         Project project = findProject(projectId);
-        replaceTemplateSelections(projectId, request.templateSelections());
+        Scope defaultScope = scopeRepository.findFirstByProjectIdAndSiteIsNullAndEnvironmentIsNull(projectId)
+                .orElseGet(() -> scopeRepository.save(new Scope(projectId)));
+        replaceTemplateSelections(projectId, defaultScope.getId(), request.templateSelections());
         return toResponse(project);
     }
 
@@ -84,13 +127,13 @@ public class ProjectCompositionService {
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Project not found"));
     }
 
-    private void replaceTemplateSelections(UUID projectId, List<UUID> templateSelectionIds) {
+    private void replaceTemplateSelections(UUID projectId, UUID scopeId, List<UUID> templateSelectionIds) {
         List<Configuration> templates = validateTemplateSelections(templateSelectionIds);
 
-        sourceRepository.deleteByProjectId(projectId);
+        sourceRepository.deleteByScopeId(scopeId);
         List<ProjectConfigurationSource> sources = new ArrayList<>();
         for (int index = 0; index < templates.size(); index++) {
-            sources.add(new ProjectConfigurationSource(projectId, templates.get(index).getId(), 100 + index));
+            sources.add(new ProjectConfigurationSource(projectId, scopeId, templates.get(index).getId(), 100 + index));
         }
         sourceRepository.saveAll(sources);
     }
@@ -135,16 +178,20 @@ public class ProjectCompositionService {
 
     private ProjectResponse toResponse(Project project) {
         List<ProjectConfigurationSource> sources = sourceRepository.findByProjectIdAndEnabledTrueOrderByPriorityAsc(project.getId());
-        List<UUID> templateIds = sources.stream()
-                .map(ProjectConfigurationSource::getTemplateConfigId)
-                .toList();
+        Map<UUID, ProjectConfigurationSource> firstSourceByTemplateId = sources.stream()
+                .collect(Collectors.toMap(
+                        ProjectConfigurationSource::getTemplateConfigId,
+                        Function.identity(),
+                        (first, duplicate) -> first,
+                        LinkedHashMap::new
+                ));
 
-        Map<UUID, Configuration> templateById = configurationRepository.findAllById(templateIds).stream()
+        Map<UUID, Configuration> templateById = configurationRepository.findAllById(firstSourceByTemplateId.keySet()).stream()
                 .collect(Collectors.toMap(Configuration::getId, Function.identity()));
 
-        List<ProjectTemplateSelectionResponse> selections = sources.stream()
-                .map(source -> {
-                    Configuration template = templateById.get(source.getTemplateConfigId());
+        List<ProjectTemplateSelectionResponse> selections = firstSourceByTemplateId.entrySet().stream()
+                .map(entry -> {
+                    Configuration template = templateById.get(entry.getKey());
                     if (template == null) {
                         return null;
                     }
@@ -152,7 +199,7 @@ public class ProjectCompositionService {
                             template.getId(),
                             template.getName(),
                             TemplateTypeResponse.from(template.getTemplateType()),
-                            source.getPriority()
+                            entry.getValue().getPriority()
                     );
                 })
                 .filter(selection -> selection != null)
@@ -169,13 +216,36 @@ public class ProjectCompositionService {
                 .map(TemplateTypeResponse::from)
                 .toList();
 
+        List<ProjectScopeResponse> scopes = scopeRepository.findByProjectIdWithSiteAndEnvironment(project.getId()).stream()
+                .map(scope -> ProjectScopeResponse.from(scope, sourceRepository.countByScopeIdAndEnabledTrue(scope.getId())))
+                .toList();
+
         return new ProjectResponse(
                 project.getId(),
                 project.getProjectCode(),
                 project.getProjectName(),
                 project.getCreatedAt(),
                 selections,
-                missingTypes
+                missingTypes,
+                scopes
+        );
+    }
+
+    private ProjectConfigSectionResponse toConfigSection(ProjectConfigurationSource source, Configuration template) {
+        if (template == null) {
+            return null;
+        }
+
+        return new ProjectConfigSectionResponse(
+                template.getId(),
+                template.getName(),
+                TemplateTypeResponse.from(template.getTemplateType()),
+                template.getFormat(),
+                template.getStatus(),
+                template.getRawContent(),
+                template.getParsedContent(),
+                keyPathExtractor.leafPaths(template.getParsedContent()),
+                source.getPriority()
         );
     }
 }

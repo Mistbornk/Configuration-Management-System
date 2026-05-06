@@ -21,6 +21,9 @@ public class ProjectConfigurationSource {
     @Column(name = "project_id", nullable = false)
     private UUID projectId;
 
+    @Column(name = "scope_id", nullable = false)
+    private UUID scopeId;
+
     @Column(name = "template_config_id", nullable = false)
     private UUID templateConfigId;
 
@@ -37,8 +40,9 @@ public class ProjectConfigurationSource {
     protected ProjectConfigurationSource() {
     }
 
-    public ProjectConfigurationSource(UUID projectId, UUID templateConfigId, Integer priority) {
+    public ProjectConfigurationSource(UUID projectId, UUID scopeId, UUID templateConfigId, Integer priority) {
         this.projectId = projectId;
+        this.scopeId = scopeId;
         this.templateConfigId = templateConfigId;
         this.priority = priority;
         this.enabled = true;
@@ -50,6 +54,10 @@ public class ProjectConfigurationSource {
 
     public UUID getProjectId() {
         return projectId;
+    }
+
+    public UUID getScopeId() {
+        return scopeId;
     }
 
     public UUID getTemplateConfigId() {

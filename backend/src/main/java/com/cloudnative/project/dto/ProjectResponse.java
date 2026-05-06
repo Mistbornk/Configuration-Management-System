@@ -12,6 +12,7 @@ public record ProjectResponse(
         String projectName,
         LocalDateTime createdAt,
         List<ProjectTemplateSelectionResponse> templates,
-        List<TemplateTypeResponse> missingTemplateTypes
+        List<TemplateTypeResponse> missingTemplateTypes,
+        List<ProjectScopeResponse> scopes
 ) {
 }

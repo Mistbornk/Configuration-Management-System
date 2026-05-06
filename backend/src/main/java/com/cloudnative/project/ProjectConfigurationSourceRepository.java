@@ -11,4 +11,10 @@ public interface ProjectConfigurationSourceRepository extends JpaRepository<Proj
     void deleteByProjectId(UUID projectId);
 
     boolean existsByTemplateConfigId(UUID templateConfigId);
+
+    List<ProjectConfigurationSource> findByScopeIdAndEnabledTrueOrderByPriorityAsc(UUID scopeId);
+
+    void deleteByScopeId(UUID scopeId);
+
+    int countByScopeIdAndEnabledTrue(UUID scopeId);
 }

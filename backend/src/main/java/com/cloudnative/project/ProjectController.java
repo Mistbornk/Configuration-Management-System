@@ -2,6 +2,7 @@ package com.cloudnative.project;
 
 import com.cloudnative.project.dto.ProjectCreateRequest;
 import com.cloudnative.project.dto.ProjectResponse;
+import com.cloudnative.project.dto.ProjectScopeConfigResponse;
 import com.cloudnative.project.dto.ProjectTemplateSelectionRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -41,6 +42,14 @@ public class ProjectController {
     @GetMapping("/{id}")
     public ProjectResponse findById(@PathVariable UUID id) {
         return projectCompositionService.findById(id);
+    }
+
+    @GetMapping("/{projectId}/scopes/{scopeId}/config")
+    public ProjectScopeConfigResponse findScopeConfig(
+            @PathVariable UUID projectId,
+            @PathVariable UUID scopeId
+    ) {
+        return projectCompositionService.findScopeConfig(projectId, scopeId);
     }
 
     @PutMapping("/{id}/templates")

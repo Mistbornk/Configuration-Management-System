@@ -5,10 +5,13 @@ import com.cloudnative.configuration.ConfigurationFormat;
 import com.cloudnative.configuration.ConfigurationKind;
 import com.cloudnative.configuration.ConfigurationRepository;
 import com.cloudnative.configuration.ConfigurationStatus;
+import com.cloudnative.configuration.TemplateKeyPathExtractor;
 import com.cloudnative.configuration.TemplateType;
 import com.cloudnative.configuration.TemplateTypeRepository;
 import com.cloudnative.identity.role.Project;
 import com.cloudnative.identity.role.ProjectRepository;
+import com.cloudnative.identity.role.Scope;
+import com.cloudnative.identity.role.ScopeRepository;
 import com.cloudnative.project.dto.ProjectCreateRequest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -25,12 +28,14 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyIterable;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ProjectCompositionServiceTest {
     private static final UUID PROJECT_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
+    private static final UUID SCOPE_ID = UUID.fromString("77777777-7777-7777-7777-777777777777");
     private static final UUID DB_TYPE_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final UUID LOGIN_TYPE_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
     private static final UUID DB_TEMPLATE_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
@@ -49,6 +54,9 @@ class ProjectCompositionServiceTest {
     @Mock
     private ProjectConfigurationSourceRepository sourceRepository;
 
+    @Mock
+    private ScopeRepository scopeRepository;
+
     @Test
     void createsProjectWithOneTemplatePerType() {
         Project project = project("core-api", "Core API");
@@ -57,18 +65,19 @@ class ProjectCompositionServiceTest {
 
         when(projectRepository.existsByProjectCode("core-api")).thenReturn(false);
         when(projectRepository.save(any(Project.class))).thenReturn(project);
-        when(configurationRepository.findAllById(List.of(DB_TEMPLATE_ID, LOGIN_TEMPLATE_ID)))
+        when(scopeRepository.save(any(Scope.class))).thenReturn(scope(PROJECT_ID));
+        when(configurationRepository.findAllById(anyIterable()))
                 .thenReturn(List.of(dbTemplate, loginTemplate));
         when(sourceRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(sourceRepository.findByProjectIdAndEnabledTrueOrderByPriorityAsc(PROJECT_ID))
                 .thenReturn(List.of(
-                        new ProjectConfigurationSource(PROJECT_ID, DB_TEMPLATE_ID, 100),
-                        new ProjectConfigurationSource(PROJECT_ID, LOGIN_TEMPLATE_ID, 101)
+                        new ProjectConfigurationSource(PROJECT_ID, SCOPE_ID, DB_TEMPLATE_ID, 100),
+                        new ProjectConfigurationSource(PROJECT_ID, SCOPE_ID, LOGIN_TEMPLATE_ID, 101)
                 ));
-        when(configurationRepository.findAllById(List.of(DB_TEMPLATE_ID, LOGIN_TEMPLATE_ID)))
-                .thenReturn(List.of(dbTemplate, loginTemplate));
         when(templateTypeRepository.findAllByOrderByNameAsc())
                 .thenReturn(List.of(dbTemplate.getTemplateType(), loginTemplate.getTemplateType()));
+        when(scopeRepository.findByProjectIdWithSiteAndEnvironment(PROJECT_ID))
+                .thenReturn(List.of(scope(PROJECT_ID)));
 
         var response = service().create(new ProjectCreateRequest(
                 "core-api",
@@ -90,6 +99,7 @@ class ProjectCompositionServiceTest {
 
         when(projectRepository.existsByProjectCode("core-api")).thenReturn(false);
         when(projectRepository.save(any(Project.class))).thenReturn(project("core-api", "Core API"));
+        when(scopeRepository.save(any(Scope.class))).thenReturn(scope(PROJECT_ID));
         when(configurationRepository.findAllById(List.of(DB_TEMPLATE_ID, DB_TEMPLATE_VARIANT_ID)))
                 .thenReturn(List.of(dbTemplate, dbVariant));
 
@@ -107,7 +117,9 @@ class ProjectCompositionServiceTest {
                 projectRepository,
                 configurationRepository,
                 templateTypeRepository,
-                sourceRepository
+                sourceRepository,
+                scopeRepository,
+                new TemplateKeyPathExtractor()
         );
     }
 
@@ -115,6 +127,12 @@ class ProjectCompositionServiceTest {
         Project project = new Project(code, name);
         ReflectionTestUtils.setField(project, "id", PROJECT_ID);
         return project;
+    }
+
+    private Scope scope(UUID projectId) {
+        Scope scope = new Scope(projectId);
+        ReflectionTestUtils.setField(scope, "id", SCOPE_ID);
+        return scope;
     }
 
     private TemplateType templateType(UUID id, String code, String name) {

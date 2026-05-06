@@ -45,4 +45,19 @@ class DatabaseMigrationTest {
                 .contains("chk_template_requires_template_type")
                 .contains("INSERT INTO template_types");
     }
+
+    @Test
+    void projectScopeMigrationSeedsAiAgentFactoriesAndEnvironments() throws Exception {
+        ClassPathResource migration = new ClassPathResource("db/migration/V6__add_project_scope_template_view.sql");
+        String sql = migration.getContentAsString(StandardCharsets.UTF_8);
+
+        assertThat(sql)
+                .contains("ADD COLUMN scope_id uuid REFERENCES scopes(id)")
+                .contains("factory-a")
+                .contains("factory-l")
+                .contains("'development', 'testing', 'staging', 'production'")
+                .contains("'ai-agent', 'AI Agent'")
+                .contains("uq_project_configuration_sources_scope_template")
+                .contains("application-config-ai-prod.json");
+    }
 }
