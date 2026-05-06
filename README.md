@@ -18,7 +18,7 @@ npm run dev
 
 ### Backend
 
-See [backend/README.md](/home/wayne/project/github/cloud-native/backend/README.md:1) for the full backend workflow, including PostgreSQL setup, Flyway notes, backend testing, and coverage usage.
+See [backend/README.md](backend/README.md) for the full backend workflow, including PostgreSQL setup, Flyway notes, backend testing, and coverage usage.
 
 If you already have PostgreSQL ready:
 
@@ -55,7 +55,7 @@ cd backend
 mvn verify -Dexcluded.test.tags=
 ```
 
-The detailed explanation and Docker-related notes live in [backend/README.md](/home/wayne/project/github/cloud-native/backend/README.md:1).
+The detailed explanation and Docker-related notes live in [backend/README.md](backend/README.md).
 
 ## Repository Structure
 
@@ -75,12 +75,12 @@ The detailed explanation and Docker-related notes live in [backend/README.md](/h
 
 ## Documentation Guide
 
-- [backend/README.md](/home/wayne/project/github/cloud-native/backend/README.md:1)
+- [backend/README.md](backend/README.md)
   Backend setup, PostgreSQL, Flyway, local testing, and coverage
 
 ## CI
 
-GitHub Actions runs separate frontend and backend jobs from [`.github/workflows/ci.yml`](/home/wayne/project/github/cloud-native/.github/workflows/ci.yml:1).
+GitHub Actions runs separate frontend and backend jobs from [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
 Today that means:
 
