@@ -1,7 +1,9 @@
 package com.cloudnative.configuration;
 
 import com.cloudnative.configuration.dto.ConfigurationCreateRequest;
+import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
 import com.cloudnative.configuration.dto.TemplateCreateRequest;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -11,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,6 +33,21 @@ class JpaConfigurationServiceTest {
 
     private JpaConfigurationService service() {
         return new JpaConfigurationService(configurationRepository, configurationContentParser);
+    }
+
+    private Configuration sampleConfiguration() {
+        ObjectNode parsed = new ObjectMapper().createObjectNode()
+                .set("service", new ObjectMapper().createObjectNode().put("replicas", 3));
+
+        return new Configuration(
+                "core-api.yaml",
+                ConfigurationFormat.yaml,
+                "service:\n  replicas: 3\n",
+                parsed,
+                ConfigurationKind.configuration,
+                ConfigurationStatus.draft,
+                null
+        );
     }
 
     @Test
@@ -108,5 +126,65 @@ class JpaConfigurationServiceTest {
                 .hasMessageContaining("Template not found");
 
         verify(configurationRepository).findByIdAndKind(id, ConfigurationKind.template);
+    }
+
+    @Test
+    void findByIdUsesConfigurationKind() {
+        UUID id = UUID.randomUUID();
+        Configuration configuration = sampleConfiguration();
+        when(configurationRepository.findByIdAndKind(id, ConfigurationKind.configuration))
+                .thenReturn(Optional.of(configuration));
+
+        Configuration found = service().findById(id);
+
+        assertThat(found).isSameAs(configuration);
+        verify(configurationRepository).findByIdAndKind(id, ConfigurationKind.configuration);
+    }
+
+    @Test
+    void findByIdRejectsMissingConfiguration() {
+        UUID id = UUID.randomUUID();
+        when(configurationRepository.findByIdAndKind(id, ConfigurationKind.configuration))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service().findById(id))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("Configuration not found");
+    }
+
+    @Test
+    void updateReparsesContentAndMutatesConfiguration() {
+        UUID id = UUID.randomUUID();
+        Configuration configuration = sampleConfiguration();
+        when(configurationRepository.findByIdAndKind(id, ConfigurationKind.configuration))
+                .thenReturn(Optional.of(configuration));
+
+        ConfigurationUpdateRequest request = new ConfigurationUpdateRequest(
+                "core-api-prod.json",
+                ConfigurationFormat.json,
+                "{\"service\":{\"replicas\":5}}",
+                ConfigurationStatus.active
+        );
+
+        Configuration updated = service().update(id, request);
+
+        assertThat(updated).isSameAs(configuration);
+        assertThat(updated.getName()).isEqualTo("core-api-prod.json");
+        assertThat(updated.getFormat()).isEqualTo(ConfigurationFormat.json);
+        assertThat(updated.getStatus()).isEqualTo(ConfigurationStatus.active);
+        assertThat(updated.getParsedContent().path("service").path("replicas").asInt()).isEqualTo(5);
+    }
+
+    @Test
+    void archiveMarksConfigurationAsArchived() {
+        UUID id = UUID.randomUUID();
+        Configuration configuration = sampleConfiguration();
+        when(configurationRepository.findByIdAndKind(id, ConfigurationKind.configuration))
+                .thenReturn(Optional.of(configuration));
+
+        Configuration archived = service().archive(id);
+
+        assertThat(archived).isSameAs(configuration);
+        assertThat(archived.getStatus()).isEqualTo(ConfigurationStatus.archived);
     }
 }

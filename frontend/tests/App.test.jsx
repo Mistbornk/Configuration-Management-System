@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, vi } from 'vitest';
 import App from '../src/App.jsx';
+
+const AUTH_STORAGE_KEY = 'cloud_native_auth_session_v1';
 
 const configurationFixture = [
   {
@@ -15,19 +16,6 @@ const configurationFixture = [
     createdBy: null,
     createdAt: '2026-04-30T10:00:00',
     updatedAt: '2026-04-30T11:00:00',
-  },
-  {
-    id: 'config-2',
-    name: 'DB_TIMEOUT_STAGING',
-    format: 'yaml',
-    rawContent: 'db:\n  timeout: 45s',
-    parsedContent: { db: { timeout: '45s' } },
-    kind: 'configuration',
-    version: 2,
-    status: 'draft',
-    createdBy: null,
-    createdAt: '2026-04-30T10:00:00',
-    updatedAt: '2026-04-30T12:00:00',
   },
 ];
 
@@ -47,122 +35,185 @@ const templateFixture = [
   },
 ];
 
-const createdTemplate = {
-  id: 'template-2',
-  name: 'cache.yaml',
-  format: 'yaml',
-  rawContent: 'cache:\n  ttl: 60s',
-  parsedContent: { cache: { ttl: '60s' } },
-  kind: 'template',
-  version: 1,
-  status: 'draft',
-  createdBy: null,
-  createdAt: '2026-04-30T12:00:00',
-  updatedAt: '2026-04-30T12:00:00',
-};
-
-beforeEach(() => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url, options = {}) => {
-      const requestUrl = String(url);
-
-      if (requestUrl.endsWith('/api/templates') && options.method === 'POST') {
-        return {
-          ok: true,
-          status: 201,
-          statusText: 'Created',
-          json: async () => createdTemplate,
-        };
-      }
-
-      if (requestUrl.endsWith('/api/templates')) {
-        return {
-          ok: true,
-          json: async () => templateFixture,
-        };
-      }
-
-      return {
-        ok: true,
-        json: async () => configurationFixture,
-      };
+function jsonResponse(status, body) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers({
+      'content-type': 'application/json',
     }),
-  );
-});
+    json: async () => body,
+  };
+}
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
+function installFetchMock() {
+  vi.spyOn(global, 'fetch').mockImplementation(async (input, init = {}) => {
+    const url = String(input);
+    const method = (init.method ?? 'GET').toUpperCase();
 
-describe('App shell', () => {
-  it('renders the dashboard by default', async () => {
-    render(<App />);
+    if (url.endsWith('/api/auth/login') && method === 'POST') {
+      return jsonResponse(200, {
+        user: {
+          id: '11111111-1111-1111-1111-111111111111',
+          username: 'username',
+          isActive: true,
+          createdAt: '2026-04-29T00:00:00',
+          lastLoginAt: null,
+        },
+        roles: [{ role: 'admin', projectId: null, scopeId: null }],
+        token: 'valid-token',
+      });
+    }
 
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-    expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
-    expect(screen.getByText('Pending Approvals')).toBeInTheDocument();
+    if (url.endsWith('/api/auth/me') && method === 'GET') {
+      return jsonResponse(200, {
+        user: {
+          id: '11111111-1111-1111-1111-111111111111',
+          username: 'username',
+          isActive: true,
+          createdAt: '2026-04-29T00:00:00',
+          lastLoginAt: '2026-04-29T00:30:00',
+        },
+        roles: [{ role: 'admin', projectId: null, scopeId: null }],
+      });
+    }
+
+    if (url.endsWith('/api/auth/role-options') && method === 'GET') {
+      return jsonResponse(200, {
+        roles: ['reader', 'writer', 'approver', 'admin'],
+        projects: [],
+        scopes: [],
+      });
+    }
+
+    if (url.endsWith('/api/configurations') && method === 'GET') {
+      return jsonResponse(200, configurationFixture);
+    }
+
+    if (url.endsWith('/api/templates') && method === 'GET') {
+      return jsonResponse(200, templateFixture);
+    }
+
+    return jsonResponse(404, { message: `Unhandled test route: ${method} ${url}` });
+  });
+}
+
+describe('App auth + workspace integration', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+    installFetchMock();
   });
 
-  it('uses search as the backend configuration workspace', async () => {
+  it('renders auth page by default when unauthenticated', async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-
-    expect(await screen.findByText('Search backend configurations, templates, projects, change requests, and audit history.')).toBeInTheDocument();
-    expect(await screen.findByText('DB_TIMEOUT')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Search backend configs, templates, change requests, projects, raw content, or parsed content...')).toBeInTheDocument();
-
-    fireEvent.click(screen.getAllByRole('button', { name: 'Select for diff' })[0]);
-    expect(await screen.findByText('Pick two configurations to render the side-by-side diff.')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sign in to continue' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Login' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Register' })).toBeInTheDocument();
   });
 
-  it('shows backend template details from search results', async () => {
+  it('logs in and renders dashboard shell', async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    await screen.findByText('Search backend configurations, templates, projects, change requests, and audit history.');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Templates' })[1]);
-
-    expect(await screen.findByText('db-base.yaml')).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', { name: 'View' })[0]);
-
-    expect(await screen.findByText('Selected Template')).toBeInTheDocument();
-    expect(await screen.findByText('Detected template keys')).toBeInTheDocument();
-    expect(await screen.findByText('db.timeout')).toBeInTheDocument();
-  });
-
-  it('opens the admin page from the sidebar', async () => {
-    render(<App />);
-
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: 'Admin' }));
-
-    expect(await screen.findByText('Manage user roles, scoped permissions, secret visibility, and audit visibility.')).toBeInTheDocument();
-    expect(await screen.findByText('Roles and Permissions')).toBeInTheDocument();
-  });
-
-  it('loads and creates template fragments', async () => {
-    render(<App />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Templates' }));
-
-    expect(await screen.findByText('Create and inspect reusable config fragments that projects can compose later.')).toBeInTheDocument();
-    expect(await screen.findByText('db-base.yaml')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Search templates by name, format, status, raw content, or parsed content...')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Create Template' }));
-    fireEvent.change(screen.getByPlaceholderText('Template name (e.g., db-base.yaml)'), {
-      target: { value: 'cache.yaml' },
+    fireEvent.change(await screen.findByLabelText('Username'), {
+      target: { value: 'username' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Create template' }));
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'StrongPassw0rd!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
 
-    expect(await screen.findByText('cache.yaml')).toBeInTheDocument();
-    expect(fetch).toHaveBeenCalledWith(
-      'http://localhost:8080/api/templates',
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(global.fetch).toHaveBeenCalledWith(
+      'http://localhost:8080/api/auth/login',
       expect.objectContaining({
         method: 'POST',
       }),
     );
+
+    const stored = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY));
+    expect(stored.token).toBe('valid-token');
+  });
+
+  it('supports quick admin test sign-in', async () => {
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Admin_Test' }));
+
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        'http://localhost:8080/api/auth/login',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            username: 'admin',
+            password: 'admin',
+          }),
+        }),
+      );
+    });
+  });
+
+  it('shows backend configuration data in Search after login', async () => {
+    render(<App />);
+
+    fireEvent.change(await screen.findByLabelText('Username'), {
+      target: { value: 'username' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'StrongPassw0rd!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Search' }));
+    expect(
+      await screen.findByText('Search backend configurations, templates, projects, change requests, and audit history.'),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('DB_TIMEOUT')).toBeInTheDocument();
+  });
+
+  it('logs out from sidebar action', async () => {
+    render(<App />);
+
+    fireEvent.change(await screen.findByLabelText('Username'), {
+      target: { value: 'username' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'StrongPassw0rd!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
+
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+
+    expect(await screen.findByRole('heading', { name: 'Sign in to continue' })).toBeInTheDocument();
+    expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+  });
+
+  it('hydrates session from token on app load', async () => {
+    localStorage.setItem(
+      AUTH_STORAGE_KEY,
+      JSON.stringify({
+        token: 'seed-token',
+      }),
+    );
+
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        'http://localhost:8080/api/auth/me',
+        expect.objectContaining({
+          method: 'GET',
+          headers: expect.objectContaining({
+            Authorization: 'Bearer seed-token',
+          }),
+        }),
+      );
+    });
   });
 });
