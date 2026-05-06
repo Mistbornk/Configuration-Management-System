@@ -162,6 +162,71 @@ docker run --name cloud-native-postgres \
 
 如果你想保留 DB 裡的資料，不要重建 container；需要先人工比對現有 schema 是否和 migration 一致，再考慮 Flyway baseline。
 
+## 測試與 Coverage
+
+平常本機先用：
+
+```bash
+cd backend
+mvn verify
+```
+
+這個指令目前會做兩件事：
+
+- 跑 backend 一般測試
+- 產生 JaCoCo coverage report
+
+coverage report 會輸出到：
+
+```text
+target/site/jacoco/index.html
+```
+
+### 為何 integration test 預設跳過
+
+`ConfigurationPersistenceIntegrationTest` 會真的起 PostgreSQL Testcontainers，驗證：
+
+- Flyway migration
+- JPA mapping
+- PostgreSQL `jsonb`
+- configuration/template persistence 行為
+
+這類測試需要本機 Docker 與 Testcontainers 都正常可用。為了讓平常開發時能穩定先跑一般測試、先看 coverage report，這支測試目前被標成 `integration`，而 `mvn verify` 預設會跳過它。
+
+這樣做的目的不是降低測試標準，而是把：
+
+- 日常本機測試與 coverage
+- 需要 Docker 的 DB integration test
+
+分成兩條路徑，避免本機環境差異直接卡住整體測試流程。
+
+### 如果你要連 integration test 一起跑
+
+```bash
+cd backend
+mvn verify -Dexcluded.test.tags=
+```
+
+這會把 `integration` tag 也一起跑進來。
+
+如果這一步失敗，而且錯誤和 Docker / Testcontainers 有關，代表問題通常不在 production code，而是在本機 Docker 環境或 Docker API 相容性。
+
+### 什麼時候看 coverage report 比較有意義
+
+先看這三層就夠：
+
+- package coverage
+- 核心 class coverage
+- branch coverage
+
+一般來說，branch coverage 比單純 line/instruction coverage 更值得看，因為它比較容易暴露：
+
+- `if/else` 只測到一邊
+- 錯誤路徑沒測
+- 權限或 validation 分支沒進到
+
+不要只追總百分比；優先看核心 service、controller、security 類別是不是大多數已被覆蓋。
+
 ## 測試 API
 
 Create configuration:
