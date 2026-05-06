@@ -1,8 +1,61 @@
 # Cloud Native
 
-This repository is organized as a small full-stack-ready workspace.
+This repository contains a small full-stack workspace:
 
-It currently contains a Vite + React frontend prototype, a Spring Boot backend example, frontend tests, and CI setup.
+- `frontend/`: Vite + React application
+- `backend/`: Spring Boot API with PostgreSQL, Flyway, JPA, validation, and auth/configuration flows
+- `.github/workflows/`: CI definitions
+
+## Quick Start
+
+### Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+### Backend
+
+See [backend/README.md](/home/wayne/project/github/cloud-native/backend/README.md:1) for the full backend workflow, including PostgreSQL setup, Flyway notes, backend testing, and coverage usage.
+
+If you already have PostgreSQL ready:
+
+```bash
+cd backend
+mvn spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+## Testing
+
+### Frontend tests
+
+```bash
+cd frontend
+npm run test
+```
+
+### Backend tests
+
+```bash
+cd backend
+mvn verify
+```
+
+This currently:
+
+- runs the regular backend test suite
+- generates a JaCoCo coverage report at `backend/target/site/jacoco/index.html`
+
+The backend PostgreSQL/Testcontainers integration test is intentionally tagged as `integration` and skipped by default for local runs. To include it:
+
+```bash
+cd backend
+mvn verify -Dexcluded.test.tags=
+```
+
+The detailed explanation and Docker-related notes live in [backend/README.md](/home/wayne/project/github/cloud-native/backend/README.md:1).
 
 ## Repository Structure
 
@@ -11,47 +64,25 @@ It currently contains a Vite + React frontend prototype, a Spring Boot backend e
 ├── .github/
 │   └── workflows/
 ├── backend/
+│   ├── src/
+│   ├── target/
+│   └── README.md
 ├── frontend/
 │   ├── src/
 │   └── tests/
 └── README.md
 ```
 
-## Folder Guide
+## Documentation Guide
 
-### `.github/`
+- [backend/README.md](/home/wayne/project/github/cloud-native/backend/README.md:1)
+  Backend setup, PostgreSQL, Flyway, local testing, and coverage
 
-Repository automation and workflow definitions.
+## CI
 
-- `workflows/ci.yml`
-  Runs frontend install, tests, build checks, and backend Maven tests in GitHub Actions.
+GitHub Actions runs separate frontend and backend jobs from [`.github/workflows/ci.yml`](/home/wayne/project/github/cloud-native/.github/workflows/ci.yml:1).
 
-### `backend/`
+Today that means:
 
-Spring Boot backend with PostgreSQL, Flyway-managed schema migrations, JPA, validation, and the Configuration CRUD API. See `backend/README.md` for the backend development workflow.
-
-### `frontend/`
-
-The frontend application lives here.
-
-- `src/`
-  Frontend application source code
-- `tests/`
-  Frontend test cases and shared test setup files
-- `package.json`
-  Frontend package manifest and scripts
-- `vite.config.js`
-  Vite and Vitest configuration
-- `vercel.json`
-  Vercel deployment settings for the frontend project
-
-## Current State
-
-- Frontend prototype is implemented under `frontend/`
-- Frontend tests are running with `Vitest` and `Testing Library`
-- GitHub Actions CI validates frontend test/build steps and backend Maven tests
-- Backend Configuration API is implemented under `backend/`
-
-## Notes
-
-- CI has separate jobs for the frontend and backend directories.
+- frontend install, test, and build checks
+- backend Maven test execution
