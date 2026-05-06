@@ -28,11 +28,20 @@ class JpaConfigurationServiceTest {
     @Mock
     private ConfigurationRepository configurationRepository;
 
+    @Mock
+    private TemplateTypeRepository templateTypeRepository;
+
+    private static final UUID TEMPLATE_TYPE_ID = UUID.fromString("772d56f8-e28b-4a5a-8c1c-35c6dfc5180a");
+
     private final ConfigurationContentParser configurationContentParser =
             new ConfigurationContentParser(new ObjectMapper());
 
     private JpaConfigurationService service() {
-        return new JpaConfigurationService(configurationRepository, configurationContentParser);
+        return new JpaConfigurationService(configurationRepository, configurationContentParser, templateTypeRepository);
+    }
+
+    private TemplateType templateType() {
+        return new TemplateType("db", "DB", "Database configuration");
     }
 
     private Configuration sampleConfiguration() {
@@ -73,13 +82,16 @@ class JpaConfigurationServiceTest {
                 "db-base.yaml",
                 ConfigurationFormat.yaml,
                 "db:\n  timeout: 30s",
+                TEMPLATE_TYPE_ID,
                 null
         );
+        when(templateTypeRepository.findById(TEMPLATE_TYPE_ID)).thenReturn(Optional.of(templateType()));
         when(configurationRepository.save(any(Configuration.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         Configuration saved = service().createTemplate(request);
 
         assertThat(saved.getKind()).isEqualTo(ConfigurationKind.template);
+        assertThat(saved.getTemplateType().getCode()).isEqualTo("db");
         assertThat(saved.getStatus()).isEqualTo(ConfigurationStatus.draft);
         assertThat(saved.getParsedContent().get("db").get("timeout").asText()).isEqualTo("30s");
     }
@@ -90,6 +102,7 @@ class JpaConfigurationServiceTest {
                 "db-base.properties",
                 ConfigurationFormat.properties,
                 "db.timeout=30s",
+                TEMPLATE_TYPE_ID,
                 null
         );
 

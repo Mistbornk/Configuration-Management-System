@@ -17,13 +17,16 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 public class JpaConfigurationService implements ConfigurationService {
     private final ConfigurationRepository configurationRepository;
     private final ConfigurationContentParser configurationContentParser;
+    private final TemplateTypeRepository templateTypeRepository;
 
     public JpaConfigurationService(
             ConfigurationRepository configurationRepository,
-            ConfigurationContentParser configurationContentParser
+            ConfigurationContentParser configurationContentParser,
+            TemplateTypeRepository templateTypeRepository
     ) {
         this.configurationRepository = configurationRepository;
         this.configurationContentParser = configurationContentParser;
+        this.templateTypeRepository = templateTypeRepository;
     }
 
     @Override
@@ -62,12 +65,16 @@ public class JpaConfigurationService implements ConfigurationService {
             throw new ResponseStatusException(BAD_REQUEST, "Template format must be yaml or json");
         }
 
+        TemplateType templateType = templateTypeRepository.findById(request.templateTypeId())
+                .orElseThrow(() -> new ResponseStatusException(BAD_REQUEST, "templateTypeId does not exist"));
+
         Configuration configuration = new Configuration(
                 request.name(),
                 request.format(),
                 request.rawContent(),
                 configurationContentParser.parse(request.format(), request.rawContent()),
                 ConfigurationKind.template,
+                templateType,
                 ConfigurationStatus.draft,
                 request.createdBy()
         );

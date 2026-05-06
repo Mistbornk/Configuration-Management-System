@@ -26,6 +26,7 @@ describe('templates api', () => {
         id: 'template-1',
         name: 'db-base.yaml',
         format: 'yaml',
+        templateType: { id: 'type-db', code: 'db', name: 'DB' },
         parsedContent: { db: { timeout: '30s', ports: [5432] } },
       },
     ]);
@@ -39,7 +40,7 @@ describe('templates api', () => {
         Accept: 'application/json',
       },
     });
-    expect(templates[0].description).toBe('YAML template fragment');
+    expect(templates[0].description).toBe('YAML DB value variant');
     expect(templates[0].keys).toEqual([
       { key: 'db.timeout', defaultValue: '30s', overridable: true },
       { key: 'db.ports[0]', defaultValue: '5432', overridable: true },
@@ -50,13 +51,14 @@ describe('templates api', () => {
   it('createTemplate forwards body and token then normalizes result', async () => {
     httpRequest.mockResolvedValue({
       id: 'template-2',
-      name: 'cache.yaml',
-      format: 'yaml',
-      parsedContent: { cache: { ttl: '60s' } },
+        name: 'cache.yaml',
+        format: 'yaml',
+        templateType: { id: 'type-cache', code: 'cache', name: 'Cache' },
+        parsedContent: { cache: { ttl: '60s' } },
     });
 
     const created = await createTemplate(
-      { name: 'cache.yaml', format: 'yaml', rawContent: 'cache:\n  ttl: 60s' },
+      { name: 'cache.yaml', format: 'yaml', rawContent: 'cache:\n  ttl: 60s', templateTypeId: 'type-cache' },
       'token-2',
     );
 
@@ -70,6 +72,7 @@ describe('templates api', () => {
         name: 'cache.yaml',
         format: 'yaml',
         rawContent: 'cache:\n  ttl: 60s',
+        templateTypeId: 'type-cache',
         createdBy: null,
       },
     });
@@ -86,7 +89,7 @@ describe('templates api', () => {
       parsedContent: null,
     });
 
-    expect(normalized.description).toBe('YAML template fragment');
+    expect(normalized.description).toBe('YAML template value variant');
     expect(normalized.keys).toEqual([]);
     expect(normalized.keysCount).toBe(0);
     expect(normalized.overridable).toBe(0);

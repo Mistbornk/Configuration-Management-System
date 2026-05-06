@@ -8,6 +8,7 @@ import com.cloudnative.configuration.JpaConfigurationService;
 import com.cloudnative.configuration.ConfigurationRepository;
 import com.cloudnative.configuration.ConfigurationService;
 import com.cloudnative.configuration.ConfigurationStatus;
+import com.cloudnative.configuration.TemplateTypeRepository;
 import com.cloudnative.configuration.dto.ConfigurationCreateRequest;
 import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
 import com.cloudnative.configuration.dto.TemplateCreateRequest;
@@ -64,6 +65,9 @@ class ConfigurationPersistenceIntegrationTest {
     @Autowired
     private ConfigurationRepository configurationRepository;
 
+    @Autowired
+    private TemplateTypeRepository templateTypeRepository;
+
     @PersistenceContext
     private EntityManager entityManager;
 
@@ -102,12 +106,14 @@ class ConfigurationPersistenceIntegrationTest {
                 "db-base.yaml",
                 ConfigurationFormat.yaml,
                 "db:\n  timeout: 30s\n",
+                templateTypeRepository.findByCode("db").orElseThrow().getId(),
                 null
         ));
 
         Configuration reloaded = reload(created.getId(), ConfigurationKind.template).orElseThrow();
 
         assertThat(reloaded.getKind()).isEqualTo(ConfigurationKind.template);
+        assertThat(reloaded.getTemplateType().getCode()).isEqualTo("db");
         assertThat(reloaded.getStatus()).isEqualTo(ConfigurationStatus.draft);
         assertThat(reloaded.getParsedContent().path("db").path("timeout").asText()).isEqualTo("30s");
         assertThat(configurationRepository.findByIdAndKind(created.getId(), ConfigurationKind.configuration)).isEmpty();

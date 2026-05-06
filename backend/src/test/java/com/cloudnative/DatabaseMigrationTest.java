@@ -33,4 +33,16 @@ class DatabaseMigrationTest {
                 .contains("CHECK (kind IN ('configuration', 'template'))")
                 .contains("idx_configurations_kind_updated_at");
     }
+
+    @Test
+    void templateTypeMigrationAddsTypesAndTemplateRequirement() throws Exception {
+        ClassPathResource migration = new ClassPathResource("db/migration/V5__add_template_types_and_project_selections.sql");
+        String sql = migration.getContentAsString(StandardCharsets.UTF_8);
+
+        assertThat(sql)
+                .contains("CREATE TABLE template_types")
+                .contains("ADD COLUMN template_type_id uuid REFERENCES template_types(id)")
+                .contains("chk_template_requires_template_type")
+                .contains("INSERT INTO template_types");
+    }
 }

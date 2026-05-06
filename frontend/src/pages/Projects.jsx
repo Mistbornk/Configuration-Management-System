@@ -40,6 +40,10 @@ export function Projects({
   onOpenImpact,
   onProposeChange,
   canCreateProject = true,
+  loading = false,
+  error = null,
+  onCreateProject,
+  templateTypes = [],
 }) {
   const [selectedProjectName, setSelectedProjectName] = useState(projects[0]?.name ?? null);
   const [showCreate, setShowCreate] = useState(false);
@@ -49,7 +53,18 @@ export function Projects({
   const selectedProject =
     projects.find((p) => p.name === selectedProjectName) ?? projects[0] ?? null;
 
-  const handleCreate = (newProject) => {
+  const handleCreate = async (newProject) => {
+    if (onCreateProject) {
+      const created = await onCreateProject({
+        projectCode: newProject.projectCode,
+        projectName: newProject.name,
+        templateSelections: newProject.templateIds,
+      });
+      setSelectedProjectName(created.name);
+      setShowCreate(false);
+      return;
+    }
+
     setProjects([newProject, ...projects]);
     setSelectedProjectName(newProject.name);
 
@@ -133,6 +148,15 @@ export function Projects({
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
+              {loading ? (
+                <p className="px-5 py-8 text-sm text-slate-400 text-center">Loading projects...</p>
+              ) : null}
+              {!loading && error ? (
+                <p className="px-5 py-8 text-sm text-rose-500 text-center">{error}</p>
+              ) : null}
+              {!loading && !error && projects.length === 0 ? (
+                <p className="px-5 py-8 text-sm text-slate-400 text-center">No projects yet.</p>
+              ) : null}
               {projects.map((project) => (
                 <button
                   key={project.name}
@@ -180,6 +204,19 @@ export function Projects({
                   ))
                 )}
               </div>
+
+              {selectedProject.missingTemplateTypes?.length ? (
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mr-1">
+                    Missing types
+                  </span>
+                  {selectedProject.missingTemplateTypes.map((type) => (
+                    <Badge key={type.id} variant="neutral">
+                      {type.name}
+                    </Badge>
+                  ))}
+                </div>
+              ) : null}
             </Card>
 
             <ScopeMatrix project={selectedProject} onPick={(site, env) => setScope({ site, env })} />
@@ -205,6 +242,7 @@ export function Projects({
           <CreateProjectModal
             templates={templates}
             existingProjects={projects}
+            templateTypes={templateTypes}
             onClose={() => setShowCreate(false)}
             onCreate={handleCreate}
           />
@@ -480,7 +518,8 @@ function ScopeDetailDrawer({ project, site, env, onClose, onOpenImpact, onPropos
   );
 }
 
-function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) {
+function CreateProjectModal({ templates, existingProjects, templateTypes, onClose, onCreate }) {
+  const [projectCode, setProjectCode] = useState('');
   const [name, setName] = useState('');
   const [owner, setOwner] = useState('');
   const [cloneFrom, setCloneFrom] = useState(null);
@@ -494,14 +533,23 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
     const q = templateQuery.trim().toLowerCase();
     if (!q) return templates;
     return templates.filter(
-      (t) => t.name.toLowerCase().includes(q) || t.description.toLowerCase().includes(q),
+      (t) =>
+        t.name.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q) ||
+        String(t.templateType?.name ?? '').toLowerCase().includes(q),
     );
   }, [templates, templateQuery]);
 
-  const toggleTemplate = (tName) => {
+  const toggleTemplate = (template) => {
     const next = new Set(picked);
-    if (next.has(tName)) next.delete(tName);
-    else next.add(tName);
+    if (next.has(template.id)) {
+      next.delete(template.id);
+    } else {
+      templates
+        .filter((item) => item.templateType?.id && item.templateType.id === template.templateType?.id)
+        .forEach((item) => next.delete(item.id));
+      next.add(template.id);
+    }
     setPicked(next);
   };
 
@@ -527,25 +575,30 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
       return;
     }
     setCloneFrom(project);
-    setPicked(new Set(project.templates));
+    setPicked(new Set((project.templateSelections ?? [])
+      .map((selection) => selection.templateId)
+      .filter(Boolean)));
     setSites(project.sites);
     setEnvs(new Set(project.environments));
   };
 
   const nameConflict = name.trim() && existingProjects.some((p) => p.name === name.trim());
+  const codeConflict = projectCode.trim() && existingProjects.some((p) => p.code === projectCode.trim());
   const canSubmit =
-    name.trim().length > 0 && !nameConflict && owner.trim().length > 0 && picked.size > 0;
+    projectCode.trim().length > 0 && name.trim().length > 0 && !nameConflict && !codeConflict && picked.size > 0;
 
   const submit = () => {
     if (!canSubmit) return;
-    const pickedTemplates = templates.filter((t) => picked.has(t.name));
+    const pickedTemplates = templates.filter((t) => picked.has(t.id));
     const inheritedKeys = pickedTemplates.flatMap((t) => t.keys.map((k) => k.key));
     onCreate({
+      projectCode: projectCode.trim(),
       name: name.trim(),
       owner: owner.trim(),
       sites: sites.length > 0 ? sites : ['Global'],
       environments: Array.from(envs),
-      templates: Array.from(picked),
+      templateIds: Array.from(picked),
+      templates: pickedTemplates.map((template) => template.name),
       overrides: [],
       summary: `${inheritedKeys.length} inherited keys / 0 active overrides / 0 pending approvals`,
     });
@@ -590,6 +643,16 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
               <ModalLabel>Basics</ModalLabel>
               <div className="grid grid-cols-2 gap-2">
                 <input
+                  value={projectCode}
+                  onChange={(e) => setProjectCode(e.target.value)}
+                  placeholder="Project code (e.g., core-api)"
+                  className={`px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 ${
+                    codeConflict
+                      ? 'border-rose-300 focus:ring-rose-500/20'
+                      : 'border-slate-200 focus:ring-indigo-500/20'
+                  }`}
+                />
+                <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Project name"
@@ -608,6 +671,9 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
               </div>
               {nameConflict ? (
                 <p className="text-[11px] text-rose-600">A project named "{name.trim()}" already exists.</p>
+              ) : null}
+              {codeConflict ? (
+                <p className="text-[11px] text-rose-600">A project code "{projectCode.trim()}" already exists.</p>
               ) : null}
             </section>
 
@@ -657,11 +723,11 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
                     <p className="text-xs text-slate-400 px-3 py-4 text-center">No templates match.</p>
                   ) : (
                     filteredTemplates.map((t) => {
-                      const checked = picked.has(t.name);
+                      const checked = picked.has(t.id);
                       return (
                         <button
                           key={t.id}
-                          onClick={() => toggleTemplate(t.name)}
+                          onClick={() => toggleTemplate(t)}
                           className={`w-full flex items-start gap-3 px-3 py-2.5 text-left border-b border-slate-50 last:border-b-0 transition-colors ${
                             checked ? 'bg-indigo-50' : 'hover:bg-slate-50'
                           }`}
@@ -677,7 +743,9 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
                           </div>
                           <div className="flex-1 min-w-0">
                             <p className="text-sm font-semibold text-slate-900 truncate">{t.name}</p>
-                            <p className="text-[11px] text-slate-500 truncate">{t.description}</p>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {t.templateType?.name ?? 'No type'} · {t.description}
+                            </p>
                           </div>
                           <span className="text-[10px] text-slate-400 shrink-0">{t.keysCount} keys</span>
                         </button>
@@ -761,9 +829,20 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
             <div className="mt-3 p-4 rounded-xl bg-white border border-slate-200 space-y-3">
               <div>
                 <p className="font-bold text-slate-900 text-base">{name.trim() || 'Untitled project'}</p>
-                <p className="text-xs text-slate-500">{owner.trim() || 'No owner'}</p>
+                <p className="text-xs text-slate-500">{projectCode.trim() || 'No code'}</p>
               </div>
-              <PreviewRow label="Templates" items={Array.from(picked)} emptyText="None selected" />
+              <PreviewRow
+                label="Templates"
+                items={templates.filter((template) => picked.has(template.id)).map((template) => template.name)}
+                emptyText="None selected"
+              />
+              <PreviewRow
+                label="Selected types"
+                items={templates
+                  .filter((template) => picked.has(template.id))
+                  .map((template) => template.templateType?.name ?? 'No type')}
+                emptyText="None selected"
+              />
               <PreviewRow label="Sites" items={sites} emptyText="None" />
               <PreviewRow label="Environments" items={Array.from(envs)} emptyText="None" />
             </div>
@@ -775,7 +854,7 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
                   This project will inherit{' '}
                   <b>
                     {templates
-                      .filter((t) => picked.has(t.name))
+                      .filter((t) => picked.has(t.id))
                       .reduce((sum, t) => sum + t.keysCount, 0)}{' '}
                     keys
                   </b>{' '}
@@ -791,7 +870,7 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
           <p className="text-xs text-slate-400">
             {canSubmit
               ? 'Ready to create.'
-              : 'Name, owner, and at least one template are required.'}
+              : 'Project code, name, and at least one template are required.'}
           </p>
           <div className="flex gap-2">
             <button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">

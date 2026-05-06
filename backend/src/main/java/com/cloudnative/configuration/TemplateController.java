@@ -1,7 +1,7 @@
 package com.cloudnative.configuration;
 
-import com.cloudnative.configuration.dto.ConfigurationResponse;
 import com.cloudnative.configuration.dto.TemplateCreateRequest;
+import com.cloudnative.configuration.dto.TemplateResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -19,26 +19,31 @@ import java.util.UUID;
 @RequestMapping("/api/templates")
 public class TemplateController {
     private final ConfigurationService configurationService;
+    private final TemplateMetadataService templateMetadataService;
 
-    public TemplateController(ConfigurationService configurationService) {
+    public TemplateController(
+            ConfigurationService configurationService,
+            TemplateMetadataService templateMetadataService
+    ) {
         this.configurationService = configurationService;
+        this.templateMetadataService = templateMetadataService;
     }
 
     @PostMapping
-    public ResponseEntity<ConfigurationResponse> create(@Valid @RequestBody TemplateCreateRequest request) {
-        ConfigurationResponse response = ConfigurationResponse.from(configurationService.createTemplate(request));
+    public ResponseEntity<TemplateResponse> create(@Valid @RequestBody TemplateCreateRequest request) {
+        TemplateResponse response = templateMetadataService.describe(configurationService.createTemplate(request));
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @GetMapping
-    public List<ConfigurationResponse> findAll() {
+    public List<TemplateResponse> findAll() {
         return configurationService.findTemplates().stream()
-                .map(ConfigurationResponse::from)
+                .map(templateMetadataService::describe)
                 .toList();
     }
 
     @GetMapping("/{id}")
-    public ConfigurationResponse findById(@PathVariable UUID id) {
-        return ConfigurationResponse.from(configurationService.findTemplateById(id));
+    public TemplateResponse findById(@PathVariable UUID id) {
+        return templateMetadataService.describe(configurationService.findTemplateById(id));
     }
 }
