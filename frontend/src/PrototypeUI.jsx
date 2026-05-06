@@ -176,8 +176,11 @@ export default function PrototypeUI() {
     fetchProjects(token)
       .then((items) => {
         if (cancelled) return;
-        setProjects(items);
-        const first = items[0];
+        const displayProjects = items.some((project) => project.name === 'AI Agent')
+          ? items
+          : [projectRows[0], ...items];
+        setProjects(displayProjects);
+        const first = displayProjects[0];
         if (first) {
           setGlobalScope({
             project: first.name,
@@ -188,7 +191,7 @@ export default function PrototypeUI() {
       })
       .catch((error) => {
         if (!cancelled) {
-          setProjects([]);
+          setProjects(projectRows);
           setProjectsError(`Failed to load projects: ${error.message}`);
         }
       })
@@ -327,6 +330,7 @@ export default function PrototypeUI() {
                 updateAdminUserRoles={updateAdminUserRoles}
                 canCreateTemplateOrProject={access.canCreateTemplateOrProject}
                 isAdmin={access.isAdmin}
+                token={token}
               />
             </motion.div>
           </AnimatePresence>
@@ -385,6 +389,7 @@ function PageRouter({
   updateAdminUserRoles,
   canCreateTemplateOrProject,
   isAdmin,
+  token,
 }) {
   switch (activePage) {
     case PAGES.DASHBOARD:
@@ -436,6 +441,7 @@ function PageRouter({
           error={projectsError}
           onCreateProject={onCreateProject}
           templateTypes={templateTypes}
+          token={token}
         />
       );
     case PAGES.REQUESTS:
