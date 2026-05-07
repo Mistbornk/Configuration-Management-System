@@ -29,9 +29,41 @@ const templateFixture = [
     kind: 'template',
     version: 1,
     status: 'draft',
+    templateType: { id: 'type-db', code: 'db', name: 'DB', description: 'Database config', createdAt: '2026-04-30T10:00:00' },
+    keyPaths: ['db.timeout', 'db.retries'],
+    keyConsistency: {
+      consistent: true,
+      baselineTemplateId: 'template-1',
+      baselineTemplateName: 'db-base.yaml',
+      missingKeys: [],
+      extraKeys: [],
+    },
     createdBy: null,
     createdAt: '2026-04-30T10:00:00',
     updatedAt: '2026-04-30T11:00:00',
+  },
+];
+
+const templateTypeFixture = [
+  { id: 'type-db', code: 'db', name: 'DB', description: 'Database config', createdAt: '2026-04-30T10:00:00' },
+  { id: 'type-login', code: 'login', name: 'Login', description: 'Login config', createdAt: '2026-04-30T10:00:00' },
+];
+
+const projectFixture = [
+  {
+    id: 'project-1',
+    projectCode: 'core-api',
+    projectName: 'Core API',
+    createdAt: '2026-04-30T10:00:00',
+    templates: [
+      {
+        templateId: 'template-1',
+        templateName: 'db-base.yaml',
+        templateType: templateTypeFixture[0],
+        priority: 100,
+      },
+    ],
+    missingTemplateTypes: [templateTypeFixture[1]],
   },
 ];
 
@@ -92,6 +124,14 @@ function installFetchMock() {
 
     if (url.endsWith('/api/templates') && method === 'GET') {
       return jsonResponse(200, templateFixture);
+    }
+
+    if (url.endsWith('/api/template-types') && method === 'GET') {
+      return jsonResponse(200, templateTypeFixture);
+    }
+
+    if (url.endsWith('/api/projects') && method === 'GET') {
+      return jsonResponse(200, projectFixture);
     }
 
     return jsonResponse(404, { message: `Unhandled test route: ${method} ${url}` });

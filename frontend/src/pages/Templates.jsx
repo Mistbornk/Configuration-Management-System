@@ -4,12 +4,10 @@ import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
-  Ban,
   Box,
   Check,
   ChevronRight,
   Clock,
-  CopyPlus,
   Edit3,
   FileCode,
   FolderTree,
@@ -23,6 +21,7 @@ import {
 } from 'lucide-react';
 import { Badge, Card, FilterChip, SectionHeader } from '../components/ui/index.js';
 import { badgeVariant } from '../lib/badgeVariant.js';
+import { formatConfigContent, formatParsedContent } from '../lib/formatConfigContent.js';
 import { configRows } from '../data/configs.js';
 import scrollbar from '../styles/scrollbar.module.css';
 
@@ -39,7 +38,11 @@ export function Templates({
   setProjects,
   loading = false,
   error = null,
+  templateTypes = [],
+  templateTypesError = null,
   onCreateTemplate,
+  onUpdateTemplate,
+  onDeleteTemplate,
   setNotification,
   onOpenImpact,
   onProposeChange,
@@ -48,8 +51,12 @@ export function Templates({
   const [selectedTemplate, setSelectedTemplate] = useState(null);
   const [activeTab, setActiveTab] = useState('definition');
   const [showCreate, setShowCreate] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState(null);
   const [applyingTemplate, setApplyingTemplate] = useState(null);
   const [query, setQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [templateActionError, setTemplateActionError] = useState(null);
+  const [deletingTemplateId, setDeletingTemplateId] = useState(null);
 
   const selected = selectedTemplate
     ? templates.find((t) => t.id === selectedTemplate.id) ?? null
@@ -57,12 +64,13 @@ export function Templates({
 
   const filteredTemplates = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    if (!normalizedQuery) return templates;
-
     return templates.filter((template) => {
       const parsedContent = JSON.stringify(template.parsedContent ?? {});
-      return [
+      const matchesType = typeFilter === 'all' || template.templateType?.id === typeFilter;
+      const matchesQuery = !normalizedQuery || [
         template.name,
+        template.templateType?.name,
+        template.templateType?.code,
         template.format,
         template.status,
         template.rawContent,
@@ -70,14 +78,41 @@ export function Templates({
       ]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(normalizedQuery));
+      return matchesType && matchesQuery;
     });
-  }, [query, templates]);
+  }, [query, templates, typeFilter]);
 
   const handleCreate = async (newTemplate) => {
     const created = await onCreateTemplate(newTemplate);
     setSelectedTemplate(created);
     setActiveTab('definition');
     setShowCreate(false);
+  };
+
+  const handleUpdate = async (templateUpdate) => {
+    setTemplateActionError(null);
+    const updated = await onUpdateTemplate(templateUpdate);
+    setSelectedTemplate(updated);
+    setActiveTab('definition');
+    setEditingTemplate(null);
+    return updated;
+  };
+
+  const handleDelete = async (template) => {
+    if (!onDeleteTemplate || deletingTemplateId) return;
+    const confirmed = window.confirm(`Delete template "${template.name}"? This cannot be undone.`);
+    if (!confirmed) return;
+
+    setTemplateActionError(null);
+    setDeletingTemplateId(template.id);
+    try {
+      await onDeleteTemplate(template.id);
+      setSelectedTemplate(null);
+    } catch (deleteError) {
+      setTemplateActionError(deleteError.message);
+    } finally {
+      setDeletingTemplateId(null);
+    }
   };
 
   const handleApply = (template, projectNames) => {
@@ -148,17 +183,35 @@ export function Templates({
           />
         </div>
         <div className="flex gap-2 flex-wrap">
-          <FilterChip icon={Zap} label="Kind" value="Fragment" />
+          <select
+            value={typeFilter}
+            onChange={(event) => setTypeFilter(event.target.value)}
+            className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+          >
+            <option value="all">All template types</option>
+            {templateTypes.map((type) => (
+              <option key={type.id} value={type.id}>
+                {type.name}
+              </option>
+            ))}
+          </select>
+          <FilterChip icon={Zap} label="Kind" value="Value variant" />
           <FilterChip icon={Share2} label="Usage" value="Not linked yet" />
           <FilterChip icon={Clock} label="Source" value="Backend API" />
         </div>
       </Card>
+      {templateTypesError ? (
+        <p className="mb-4 text-xs text-rose-600 bg-rose-50 border border-rose-100 rounded-lg px-3 py-2">
+          {templateTypesError}
+        </p>
+      ) : null}
 
       <Card className="overflow-hidden">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-slate-500 text-left border-b border-slate-100">
             <tr>
               <th className="px-5 py-4 font-semibold">Template Name</th>
+              <th className="px-5 py-4 font-semibold">Type</th>
               <th className="px-5 py-4 font-semibold">Keys Count</th>
               <th className="px-5 py-4 font-semibold">Format</th>
               <th className="px-5 py-4 font-semibold">Updated At</th>
@@ -169,21 +222,21 @@ export function Templates({
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={6} className="px-5 py-12 text-center text-sm text-slate-400">
+                <td colSpan={7} className="px-5 py-12 text-center text-sm text-slate-400">
                   Loading templates...
                 </td>
               </tr>
             ) : null}
             {!loading && error ? (
               <tr>
-                <td colSpan={6} className="px-5 py-12 text-center text-sm text-rose-500">
+                <td colSpan={7} className="px-5 py-12 text-center text-sm text-rose-500">
                   {error}
                 </td>
               </tr>
             ) : null}
             {!loading && !error && filteredTemplates.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-5 py-12 text-center text-sm text-slate-400">
+                <td colSpan={7} className="px-5 py-12 text-center text-sm text-slate-400">
                   No template fragments match the current search.
                 </td>
               </tr>
@@ -207,8 +260,16 @@ export function Templates({
                     <div>
                       <p className="font-semibold text-slate-900">{template.name}</p>
                       <p className="text-xs text-slate-500 truncate max-w-[320px]">{template.description}</p>
+                      {template.keyConsistency && !template.keyConsistency.consistent ? (
+                        <p className="text-[11px] text-amber-600 mt-1 flex items-center gap-1">
+                          <AlertTriangle size={11} /> Key mismatch vs {template.keyConsistency.baselineTemplateName}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
+                </td>
+                <td className="px-5 py-4 text-xs text-slate-600">
+                  <Badge variant="blue">{template.templateType?.name ?? '—'}</Badge>
                 </td>
                 <td className="px-5 py-4 font-mono text-xs text-slate-600">{template.keysCount}</td>
                 <td className="px-5 py-4 text-xs text-slate-600 uppercase">{template.format}</td>
@@ -227,35 +288,20 @@ export function Templates({
 
       <AnimatePresence>
         {selected ? (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setSelectedTemplate(null)}
-              className="absolute inset-0 bg-slate-900/10 backdrop-blur-[2px] z-20"
-            />
-            <motion.div
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-              className="absolute right-0 top-0 bottom-0 w-[520px] bg-white shadow-2xl border-l border-slate-200 z-30 overflow-hidden flex flex-col"
-            >
-              <TemplateDetailHeader
-                template={selected}
-                onClose={() => setSelectedTemplate(null)}
-                onApply={() => setApplyingTemplate(selected)}
-              />
-              <TemplateTabs activeTab={activeTab} onChange={setActiveTab} />
-              <TemplateTabBody
-                activeTab={activeTab}
-                template={selected}
-                onOpenImpact={onOpenImpact}
-                onProposeChange={onProposeChange}
-              />
-            </motion.div>
-          </>
+          <TemplateDetailModal
+            template={selected}
+            activeTab={activeTab}
+            onTabChange={setActiveTab}
+            onClose={() => setSelectedTemplate(null)}
+            onApply={() => setApplyingTemplate(selected)}
+            onEdit={() => setEditingTemplate(selected)}
+            onDelete={() => handleDelete(selected)}
+            onOpenImpact={onOpenImpact}
+            onProposeChange={onProposeChange}
+            canManageTemplate={canCreateTemplate}
+            actionError={templateActionError}
+            deleting={deletingTemplateId === selected.id}
+          />
         ) : null}
       </AnimatePresence>
 
@@ -264,6 +310,22 @@ export function Templates({
           <CreateTemplateModal
             onClose={() => setShowCreate(false)}
             onCreate={handleCreate}
+            templateTypes={templateTypes}
+          />
+        ) : null}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {editingTemplate && canCreateTemplate ? (
+          <TemplateFormModal
+            mode="edit"
+            initialTemplate={editingTemplate}
+            onClose={() => {
+              setTemplateActionError(null);
+              setEditingTemplate(null);
+            }}
+            onSubmit={handleUpdate}
+            templateTypes={templateTypes}
           />
         ) : null}
       </AnimatePresence>
@@ -282,9 +344,72 @@ export function Templates({
   );
 }
 
-function TemplateDetailHeader({ template, onClose, onApply }) {
+function TemplateDetailModal({
+  template,
+  activeTab,
+  onTabChange,
+  onClose,
+  onApply,
+  onEdit,
+  onDelete,
+  onOpenImpact,
+  onProposeChange,
+  canManageTemplate,
+  actionError,
+  deleting,
+}) {
   return (
-    <div className="p-6 border-b border-slate-100">
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/35 backdrop-blur-[2px]"
+    >
+      <motion.div
+        initial={{ opacity: 0, scale: 0.96, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.96, y: 12 }}
+        transition={{ duration: 0.18 }}
+        onClick={(event) => event.stopPropagation()}
+        className="w-full max-w-5xl h-[min(86vh,900px)] bg-white shadow-2xl border border-slate-200 rounded-xl overflow-hidden flex flex-col"
+      >
+        <TemplateDetailHeader
+          template={template}
+          onClose={onClose}
+          onApply={onApply}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          canManageTemplate={canManageTemplate}
+          actionError={actionError}
+          deleting={deleting}
+        />
+        <TemplateTabs activeTab={activeTab} onChange={onTabChange} />
+        <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${scrollbar.scrollbar}`}>
+          <TemplateTabBody
+            activeTab={activeTab}
+            template={template}
+            onOpenImpact={onOpenImpact}
+            onProposeChange={onProposeChange}
+          />
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+function TemplateDetailHeader({
+  template,
+  onClose,
+  onApply,
+  onEdit,
+  onDelete,
+  canManageTemplate,
+  actionError,
+  deleting,
+}) {
+  return (
+    <div className="p-6 border-b border-slate-100 shrink-0">
       <div className="flex items-start justify-between mb-4">
         <div className="flex items-center gap-3">
           <div className="p-3 rounded-xl bg-indigo-600 text-white shadow-lg shadow-indigo-100">
@@ -306,27 +431,43 @@ function TemplateDetailHeader({ template, onClose, onApply }) {
         {template.description}
       </p>
 
+      {actionError ? (
+        <p className="mb-4 text-xs text-rose-600 bg-rose-50 border border-rose-100 rounded-lg px-3 py-2">
+          {actionError}
+        </p>
+      ) : null}
+
       <div className="grid grid-cols-2 gap-2">
+        <button
+          onClick={onEdit}
+          disabled={!canManageTemplate}
+          title={canManageTemplate ? 'Edit this template fragment.' : 'Writer, approver, or admin role is required.'}
+          className={`flex items-center justify-center gap-2 py-2 px-4 rounded-lg text-sm font-bold ${
+            canManageTemplate
+              ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+              : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+          }`}
+        >
+          <Edit3 size={16} /> Edit Template
+        </button>
+        <button
+          onClick={onDelete}
+          disabled={!canManageTemplate || deleting}
+          title={canManageTemplate ? 'Delete this template if it is not used by a project.' : 'Writer, approver, or admin role is required.'}
+          className={`flex items-center justify-center gap-2 py-2 px-4 rounded-lg text-sm font-bold border ${
+            canManageTemplate && !deleting
+              ? 'bg-white border-rose-200 text-rose-600 hover:bg-rose-50'
+              : 'bg-white border-slate-200 text-slate-400 cursor-not-allowed'
+          }`}
+        >
+          <Trash2 size={16} /> {deleting ? 'Deleting...' : 'Delete'}
+        </button>
         <button
           disabled
           title="Project template composition is planned for the next phase."
-          className="flex items-center justify-center gap-2 py-2 px-4 bg-indigo-100 text-indigo-400 rounded-lg text-sm font-bold cursor-not-allowed"
+          className="flex items-center justify-center gap-2 py-2 px-4 bg-white border border-slate-200 text-slate-400 rounded-lg text-sm font-bold cursor-not-allowed"
         >
           <ArrowUpRight size={16} /> Apply to Project
-        </button>
-        <button
-          disabled
-          title="Duplicate will be added after template update flows are defined."
-          className="flex items-center justify-center gap-2 py-2 px-4 bg-white border border-slate-200 text-slate-400 rounded-lg text-sm font-bold cursor-not-allowed"
-        >
-          <CopyPlus size={16} /> Duplicate
-        </button>
-        <button
-          disabled
-          title="Archive/disable is not part of the first template fragment phase."
-          className="flex items-center justify-center gap-2 py-2 px-4 bg-white border border-slate-200 text-slate-400 rounded-lg text-sm font-bold cursor-not-allowed"
-        >
-          <Ban size={16} /> Disable
         </button>
         <button
           disabled
@@ -342,7 +483,7 @@ function TemplateDetailHeader({ template, onClose, onApply }) {
 
 function TemplateTabs({ activeTab, onChange }) {
   return (
-    <div className="flex px-6 border-b border-slate-100 bg-slate-50/30">
+    <div className="flex px-6 border-b border-slate-100 bg-slate-50/30 shrink-0">
       {TABS.map((tab) => (
         <button
           key={tab.id}
@@ -361,24 +502,53 @@ function TemplateTabs({ activeTab, onChange }) {
 }
 
 function TemplateTabBody({ activeTab, template, onOpenImpact, onProposeChange }) {
+  const formattedRawContent = formatConfigContent(
+    template.format,
+    template.rawContent,
+    template.parsedContent,
+  );
+
   return (
-    <div className={`flex-1 overflow-y-auto p-6 ${scrollbar.scrollbar}`}>
+    <div className="p-6">
       {activeTab === 'definition' ? (
         <div className="space-y-5">
           <div className="grid grid-cols-2 gap-3">
             <TemplateMeta label="Format" value={template.format} />
+            <TemplateMeta label="Type" value={template.templateType?.name} />
             <TemplateMeta label="Version" value={`v${template.version}`} />
             <TemplateMeta label="Created" value={formatDateTime(template.createdAt)} />
             <TemplateMeta label="Updated" value={formatDateTime(template.updatedAt)} />
           </div>
+
+          {template.keyConsistency && !template.keyConsistency.consistent ? (
+            <section className="p-4 rounded-lg border border-amber-100 bg-amber-50 space-y-2">
+              <div className="flex items-center gap-2 text-sm font-bold text-amber-900">
+                <AlertTriangle size={16} />
+                Key consistency warning
+              </div>
+              <p className="text-xs text-amber-800">
+                This variant differs from baseline template "{template.keyConsistency.baselineTemplateName}".
+              </p>
+              {template.keyConsistency.missingKeys?.length ? (
+                <p className="text-xs text-amber-800">
+                  Missing: {template.keyConsistency.missingKeys.join(', ')}
+                </p>
+              ) : null}
+              {template.keyConsistency.extraKeys?.length ? (
+                <p className="text-xs text-amber-800">
+                  Extra: {template.keyConsistency.extraKeys.join(', ')}
+                </p>
+              ) : null}
+            </section>
+          ) : null}
 
           <section className="space-y-2">
             <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-widest px-1">
               <span>Raw fragment</span>
               <span>{template.format}</span>
             </div>
-            <pre className="min-h-40 p-4 rounded-lg border border-slate-200 bg-slate-950 text-slate-100 text-xs leading-relaxed overflow-auto whitespace-pre-wrap">
-              {template.rawContent}
+            <pre className="min-h-40 p-4 rounded-lg border border-slate-200 bg-slate-950 text-slate-100 text-xs leading-relaxed overflow-x-auto whitespace-pre-wrap">
+              {formattedRawContent}
             </pre>
           </section>
 
@@ -387,8 +557,8 @@ function TemplateTabBody({ activeTab, template, onOpenImpact, onProposeChange })
               <span>Parsed content</span>
               <span>{template.keysCount} leaf keys</span>
             </div>
-            <pre className="min-h-40 p-4 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs leading-relaxed overflow-auto whitespace-pre-wrap">
-              {JSON.stringify(template.parsedContent ?? {}, null, 2)}
+            <pre className="min-h-40 p-4 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs leading-relaxed overflow-x-auto whitespace-pre-wrap">
+              {formatParsedContent(template.parsedContent)}
             </pre>
           </section>
 
@@ -482,14 +652,33 @@ function formatDateTime(value) {
   return date.toLocaleString();
 }
 
-function CreateTemplateModal({ onClose, onCreate }) {
-  const [name, setName] = useState('');
-  const [format, setFormat] = useState('yaml');
-  const [rawContent, setRawContent] = useState('service:\n  timeout: 30s\n  retries: 3');
+function CreateTemplateModal({ onClose, onCreate, templateTypes }) {
+  return (
+    <TemplateFormModal
+      mode="create"
+      onClose={onClose}
+      onSubmit={onCreate}
+      templateTypes={templateTypes}
+    />
+  );
+}
+
+function TemplateFormModal({ mode = 'create', initialTemplate = null, onClose, onSubmit, templateTypes }) {
+  const isEdit = mode === 'edit';
+  const initialRawContent = initialTemplate
+    ? formatConfigContent(initialTemplate.format, initialTemplate.rawContent, initialTemplate.parsedContent)
+    : 'service:\n  timeout: 30s\n  retries: 3';
+  const [name, setName] = useState(initialTemplate?.name ?? '');
+  const [format, setFormat] = useState(initialTemplate?.format ?? 'yaml');
+  const [templateTypeId, setTemplateTypeId] = useState(
+    initialTemplate?.templateType?.id ?? templateTypes[0]?.id ?? '',
+  );
+  const [rawContent, setRawContent] = useState(initialRawContent);
+  const [status, setStatus] = useState(initialTemplate?.status ?? 'draft');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
-  const canSubmit = name.trim().length > 0 && rawContent.trim().length > 0 && !submitting;
+  const canSubmit = name.trim().length > 0 && templateTypeId && rawContent.trim().length > 0 && !submitting;
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -497,13 +686,16 @@ function CreateTemplateModal({ onClose, onCreate }) {
     setError(null);
 
     try {
-      await onCreate({
+      await onSubmit({
+        id: initialTemplate?.id,
         name: name.trim(),
         format,
+        templateTypeId,
         rawContent: rawContent.trim(),
+        status,
       });
-    } catch (createError) {
-      setError(createError.message);
+    } catch (submitError) {
+      setError(submitError.message);
       setSubmitting(false);
     }
   };
@@ -530,8 +722,10 @@ function CreateTemplateModal({ onClose, onCreate }) {
               <Box size={18} />
             </div>
             <div>
-              <h3 className="font-bold text-slate-900">Create Template</h3>
-              <p className="text-xs text-slate-500">Paste a small YAML or JSON config fragment.</p>
+              <h3 className="font-bold text-slate-900">{isEdit ? 'Edit Template' : 'Create Template'}</h3>
+              <p className="text-xs text-slate-500">
+                {isEdit ? 'Update the template metadata and raw config fragment.' : 'Paste a small YAML or JSON config fragment.'}
+              </p>
             </div>
           </div>
           <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-md">
@@ -549,6 +743,18 @@ function CreateTemplateModal({ onClose, onCreate }) {
                 placeholder="Template name (e.g., db-base.yaml)"
                 className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
               />
+              <select
+                value={templateTypeId}
+                onChange={(event) => setTemplateTypeId(event.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              >
+                <option value="">Select template type</option>
+                {templateTypes.map((type) => (
+                  <option key={type.id} value={type.id}>
+                    {type.name}
+                  </option>
+                ))}
+              </select>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -563,7 +769,10 @@ function CreateTemplateModal({ onClose, onCreate }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setFormat('json')}
+                  onClick={() => {
+                    setFormat('json');
+                    setRawContent((current) => formatConfigContent('json', current, null));
+                  }}
                   className={`px-3 py-2 rounded-lg border text-xs font-bold transition-colors ${
                     format === 'json'
                       ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
@@ -573,6 +782,17 @@ function CreateTemplateModal({ onClose, onCreate }) {
                   JSON
                 </button>
               </div>
+              {isEdit ? (
+                <select
+                  value={status}
+                  onChange={(event) => setStatus(event.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                >
+                  <option value="draft">Draft</option>
+                  <option value="active">Active</option>
+                  <option value="archived">Archived</option>
+                </select>
+              ) : null}
             </section>
 
             <section className="space-y-3">
@@ -585,7 +805,7 @@ function CreateTemplateModal({ onClose, onCreate }) {
                 className="w-full px-4 py-3 rounded-lg border border-slate-200 bg-slate-950 text-slate-100 text-xs font-mono leading-relaxed focus:ring-2 focus:ring-indigo-500/20 focus:outline-none resize-none"
               />
               <p className="text-xs text-slate-400">
-                The backend will parse this fragment and store both raw and parsed content.
+                JSON fragments are shown with two-space indentation. The backend will parse this fragment and store both raw and parsed content.
               </p>
             </section>
           </div>
@@ -606,12 +826,24 @@ function CreateTemplateModal({ onClose, onCreate }) {
               </div>
               <div>
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Kind</p>
-                <p className="text-sm font-semibold text-slate-800 mt-1">Template fragment</p>
+                <p className="text-sm font-semibold text-slate-800 mt-1">Template value variant</p>
+              </div>
+              {isEdit ? (
+                <div>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Status</p>
+                  <p className="text-sm font-semibold text-slate-800 mt-1 capitalize">{status}</p>
+                </div>
+              ) : null}
+              <div>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Type</p>
+                <p className="text-sm font-semibold text-slate-800 mt-1">
+                  {templateTypes.find((type) => type.id === templateTypeId)?.name ?? 'No type selected'}
+                </p>
               </div>
               <div>
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Raw content</p>
                 <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-slate-50 border border-slate-100 p-3 text-xs text-slate-600">
-                  {rawContent || 'No content yet.'}
+                  {formatConfigContent(format, rawContent, null) || 'No content yet.'}
                 </pre>
               </div>
             </div>
@@ -625,7 +857,9 @@ function CreateTemplateModal({ onClose, onCreate }) {
 
         <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-between bg-white">
           <p className="text-xs text-slate-400">
-            {canSubmit ? 'Ready to create.' : 'Template name and raw content are required.'}
+            {canSubmit
+              ? isEdit ? 'Ready to update.' : 'Ready to create.'
+              : 'Template name, type, and raw content are required.'}
           </p>
           <div className="flex gap-2">
             <button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">
@@ -636,7 +870,9 @@ function CreateTemplateModal({ onClose, onCreate }) {
               disabled={!canSubmit}
               className="px-4 py-2 rounded-lg text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              {submitting ? 'Creating...' : 'Create template'}
+              {submitting
+                ? isEdit ? 'Updating...' : 'Creating...'
+                : isEdit ? 'Update template' : 'Create template'}
             </button>
           </div>
         </div>

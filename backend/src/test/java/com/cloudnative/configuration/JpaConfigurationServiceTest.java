@@ -3,6 +3,8 @@ package com.cloudnative.configuration;
 import com.cloudnative.configuration.dto.ConfigurationCreateRequest;
 import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
 import com.cloudnative.configuration.dto.TemplateCreateRequest;
+import com.cloudnative.configuration.dto.TemplateUpdateRequest;
+import com.cloudnative.project.ProjectConfigurationSourceRepository;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -28,11 +30,28 @@ class JpaConfigurationServiceTest {
     @Mock
     private ConfigurationRepository configurationRepository;
 
+    @Mock
+    private TemplateTypeRepository templateTypeRepository;
+
+    @Mock
+    private ProjectConfigurationSourceRepository projectConfigurationSourceRepository;
+
+    private static final UUID TEMPLATE_TYPE_ID = UUID.fromString("772d56f8-e28b-4a5a-8c1c-35c6dfc5180a");
+
     private final ConfigurationContentParser configurationContentParser =
             new ConfigurationContentParser(new ObjectMapper());
 
     private JpaConfigurationService service() {
-        return new JpaConfigurationService(configurationRepository, configurationContentParser);
+        return new JpaConfigurationService(
+                configurationRepository,
+                configurationContentParser,
+                templateTypeRepository,
+                projectConfigurationSourceRepository
+        );
+    }
+
+    private TemplateType templateType() {
+        return new TemplateType("db", "DB", "Database configuration");
     }
 
     private Configuration sampleConfiguration() {
@@ -73,13 +92,16 @@ class JpaConfigurationServiceTest {
                 "db-base.yaml",
                 ConfigurationFormat.yaml,
                 "db:\n  timeout: 30s",
+                TEMPLATE_TYPE_ID,
                 null
         );
+        when(templateTypeRepository.findById(TEMPLATE_TYPE_ID)).thenReturn(Optional.of(templateType()));
         when(configurationRepository.save(any(Configuration.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         Configuration saved = service().createTemplate(request);
 
         assertThat(saved.getKind()).isEqualTo(ConfigurationKind.template);
+        assertThat(saved.getTemplateType().getCode()).isEqualTo("db");
         assertThat(saved.getStatus()).isEqualTo(ConfigurationStatus.draft);
         assertThat(saved.getParsedContent().get("db").get("timeout").asText()).isEqualTo("30s");
     }
@@ -90,6 +112,7 @@ class JpaConfigurationServiceTest {
                 "db-base.properties",
                 ConfigurationFormat.properties,
                 "db.timeout=30s",
+                TEMPLATE_TYPE_ID,
                 null
         );
 
@@ -186,5 +209,64 @@ class JpaConfigurationServiceTest {
 
         assertThat(archived).isSameAs(configuration);
         assertThat(archived.getStatus()).isEqualTo(ConfigurationStatus.archived);
+    }
+
+    @Test
+    void updateTemplateReparsesContentAndTemplateType() {
+        UUID id = UUID.randomUUID();
+        Configuration template = new Configuration(
+                "db-dev.yaml",
+                ConfigurationFormat.yaml,
+                "db:\n  timeout: 30s\n",
+                new ObjectMapper().createObjectNode()
+                        .set("db", new ObjectMapper().createObjectNode().put("timeout", "30s")),
+                ConfigurationKind.template,
+                templateType(),
+                ConfigurationStatus.draft,
+                null
+        );
+        TemplateType nextType = new TemplateType("login", "Login", "Login configuration");
+        UUID nextTypeId = UUID.randomUUID();
+
+        when(configurationRepository.findByIdAndKind(id, ConfigurationKind.template))
+                .thenReturn(Optional.of(template));
+        when(templateTypeRepository.findById(nextTypeId)).thenReturn(Optional.of(nextType));
+
+        Configuration updated = service().updateTemplate(id, new TemplateUpdateRequest(
+                "login-prod.json",
+                ConfigurationFormat.json,
+                "{\"login\":{\"timeout\":\"60s\"}}",
+                nextTypeId,
+                ConfigurationStatus.active
+        ));
+
+        assertThat(updated.getName()).isEqualTo("login-prod.json");
+        assertThat(updated.getFormat()).isEqualTo(ConfigurationFormat.json);
+        assertThat(updated.getTemplateType().getCode()).isEqualTo("login");
+        assertThat(updated.getStatus()).isEqualTo(ConfigurationStatus.active);
+        assertThat(updated.getParsedContent().path("login").path("timeout").asText()).isEqualTo("60s");
+    }
+
+    @Test
+    void deleteTemplateRejectsProjectLinkedTemplate() {
+        UUID id = UUID.randomUUID();
+        Configuration template = new Configuration(
+                "db-dev.yaml",
+                ConfigurationFormat.yaml,
+                "db:\n  timeout: 30s\n",
+                new ObjectMapper().createObjectNode(),
+                ConfigurationKind.template,
+                templateType(),
+                ConfigurationStatus.draft,
+                null
+        );
+
+        when(configurationRepository.findByIdAndKind(id, ConfigurationKind.template))
+                .thenReturn(Optional.of(template));
+        when(projectConfigurationSourceRepository.existsByTemplateConfigId(id)).thenReturn(true);
+
+        assertThatThrownBy(() -> service().deleteTemplate(id))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("Template is used by one or more projects");
     }
 }

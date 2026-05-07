@@ -11,30 +11,72 @@ export async function fetchTemplates(token) {
   return templates.map(normalizeTemplate);
 }
 
-export async function createTemplate({ name, format, rawContent, createdBy = null }, token) {
+export async function createTemplate({ name, format, rawContent, templateTypeId, createdBy = null }, token) {
   const createdTemplate = await httpRequest('/api/templates', {
     method: 'POST',
     token,
     headers: {
       Accept: 'application/json',
     },
-    body: { name, format, rawContent, createdBy },
+    body: { name, format, rawContent, templateTypeId, createdBy },
   });
   return normalizeTemplate(createdTemplate);
 }
 
+export async function updateTemplate({ id, name, format, rawContent, templateTypeId, status }, token) {
+  const updatedTemplate = await httpRequest(`/api/templates/${id}`, {
+    method: 'PUT',
+    token,
+    headers: {
+      Accept: 'application/json',
+    },
+    body: { name, format, rawContent, templateTypeId, status },
+  });
+  return normalizeTemplate(updatedTemplate);
+}
+
+export async function deleteTemplate(id, token) {
+  await httpRequest(`/api/templates/${id}`, {
+    method: 'DELETE',
+    token,
+  });
+}
+
 export function normalizeTemplate(template) {
-  const keys = flattenTemplateKeys(template.parsedContent);
+  const keys = Array.isArray(template.keyPaths)
+    ? template.keyPaths.map((key) => ({ key, defaultValue: lookupValue(template.parsedContent, key), overridable: true }))
+    : flattenTemplateKeys(template.parsedContent);
 
   return {
     ...template,
-    description: `${formatLabel(template.format)} template fragment`,
+    description: `${formatLabel(template.format)} ${template.templateType?.name ?? 'template'} value variant`,
     keys,
     keysCount: keys.length,
     usedBy: 0,
     overridable: keys.length,
     projects: [],
   };
+}
+
+export async function fetchTemplateTypes(token) {
+  return httpRequest('/api/template-types', {
+    method: 'GET',
+    token,
+    headers: {
+      Accept: 'application/json',
+    },
+  });
+}
+
+export async function createTemplateType({ code, name, description }, token) {
+  return httpRequest('/api/template-types', {
+    method: 'POST',
+    token,
+    headers: {
+      Accept: 'application/json',
+    },
+    body: { code, name, description },
+  });
 }
 
 function formatLabel(format) {
@@ -59,4 +101,28 @@ function flattenTemplateKeys(value, path = []) {
       overridable: true,
     },
   ];
+}
+
+function lookupValue(root, path) {
+  if (!root || !path) return '—';
+
+  const segments = path.replaceAll('[', '.[').split('.').filter(Boolean);
+  let current = root;
+  for (const segment of segments) {
+    if (segment.startsWith('[')) {
+      const index = Number(segment.slice(1, -1));
+      current = Array.isArray(current) ? current[index] : undefined;
+    } else {
+      current = current?.[segment];
+    }
+
+    if (current === undefined || current === null) {
+      return '—';
+    }
+  }
+
+  if (typeof current === 'object') {
+    return JSON.stringify(current);
+  }
+  return String(current);
 }

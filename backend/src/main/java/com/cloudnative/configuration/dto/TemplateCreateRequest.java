@@ -18,6 +18,9 @@ public record TemplateCreateRequest(
         @NotBlank(message = "rawContent is required")
         String rawContent,
 
+        @NotNull(message = "templateTypeId is required")
+        UUID templateTypeId,
+
         UUID createdBy
 ) {
 }

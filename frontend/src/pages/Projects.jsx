@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
@@ -17,7 +17,9 @@ import {
   X,
 } from 'lucide-react';
 import { Badge, Card, SectionHeader } from '../components/ui/index.js';
+import { fetchProjectScopeConfig } from '../api/projects.js';
 import { configRows } from '../data/configs.js';
+import { formatConfigContent, formatParsedContent } from '../lib/formatConfigContent.js';
 import { overridesAtScope } from '../lib/scope.js';
 import scrollbar from '../styles/scrollbar.module.css';
 
@@ -40,16 +42,196 @@ export function Projects({
   onOpenImpact,
   onProposeChange,
   canCreateProject = true,
+  loading = false,
+  error = null,
+  onCreateProject,
+  templateTypes = [],
+  token,
 }) {
-  const [selectedProjectName, setSelectedProjectName] = useState(projects[0]?.name ?? null);
+  const [selectedProjectName, setSelectedProjectName] = useState(null);
+  const [pickerLevel, setPickerLevel] = useState('project');
   const [showCreate, setShowCreate] = useState(false);
+  const [showClone, setShowClone] = useState(false);
   const [scope, setScope] = useState(null);
   const [listCollapsed, setListCollapsed] = useState(false);
+  const [selectedSiteName, setSelectedSiteName] = useState(null);
+  const [selectedEnvName, setSelectedEnvName] = useState(null);
+  const [scopeConfig, setScopeConfig] = useState(null);
+  const [scopeConfigLoading, setScopeConfigLoading] = useState(false);
+  const [scopeConfigError, setScopeConfigError] = useState(null);
+  const [cloneDraft, setCloneDraft] = useState(null);
+  const [viewingTemplate, setViewingTemplate] = useState(null);
 
   const selectedProject =
-    projects.find((p) => p.name === selectedProjectName) ?? projects[0] ?? null;
+    projects.find((p) => p.name === selectedProjectName) ?? null;
 
-  const handleCreate = (newProject) => {
+  const factoryScopes = useMemo(
+    () => (selectedProject?.scopes ?? []).filter((item) => item.siteName && item.environmentName),
+    [selectedProject],
+  );
+  const factoryNames = useMemo(
+    () => Array.from(new Set(factoryScopes.map((item) => item.siteName))).sort(),
+    [factoryScopes],
+  );
+  const envNames = useMemo(
+    () => sortEnvironmentNames(Array.from(new Set(
+      factoryScopes
+        .filter((item) => !selectedSiteName || item.siteName === selectedSiteName)
+        .map((item) => item.environmentName),
+    ))),
+    [factoryScopes, selectedSiteName],
+  );
+  const selectedScope = factoryScopes.find(
+    (item) => item.siteName === selectedSiteName && item.environmentName === selectedEnvName,
+  ) ?? null;
+
+  useEffect(() => {
+    if (selectedProjectName && !projects.some((project) => project.name === selectedProjectName)) {
+      setSelectedProjectName(null);
+      setSelectedSiteName(null);
+      setSelectedEnvName(null);
+      setCloneDraft(null);
+      setPickerLevel('project');
+    }
+  }, [projects, selectedProjectName]);
+
+  useEffect(() => {
+    if (selectedSiteName && !factoryNames.includes(selectedSiteName)) {
+      setSelectedSiteName(null);
+      setSelectedEnvName(null);
+      setScopeConfig(null);
+      setScopeConfigError(null);
+      setCloneDraft(null);
+      setPickerLevel(selectedProject ? 'factory' : 'project');
+    }
+  }, [factoryNames, selectedProject, selectedSiteName]);
+
+  useEffect(() => {
+    if (selectedEnvName && !envNames.includes(selectedEnvName)) {
+      setSelectedEnvName(null);
+      setScopeConfig(null);
+      setScopeConfigError(null);
+      setCloneDraft(null);
+    }
+  }, [envNames, selectedEnvName]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!selectedProject?.id || !selectedScope?.id) {
+      setScopeConfig(null);
+      setScopeConfigError(null);
+      setScopeConfigLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (cloneDraft?.projectName === selectedProject.name && cloneDraft?.scopeId === selectedScope.id) {
+      setScopeConfig({
+        projectId: selectedProject.id,
+        projectCode: selectedProject.code ?? selectedProject.projectCode,
+        projectName: selectedProject.name,
+        scope: selectedScope,
+        sections: cloneDraft.sections,
+      });
+      setScopeConfigError(null);
+      setScopeConfigLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (selectedScope.sections?.length) {
+      setScopeConfig({
+        projectId: selectedProject.id,
+        projectCode: selectedProject.code ?? selectedProject.projectCode,
+        projectName: selectedProject.name,
+        scope: selectedScope,
+        sections: selectedScope.sections,
+      });
+      setScopeConfigError(null);
+      setScopeConfigLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setScopeConfig(null);
+    setScopeConfigError(null);
+    setScopeConfigLoading(true);
+
+    fetchProjectScopeConfig(selectedProject.id, selectedScope.id, token)
+      .then((config) => {
+        if (!cancelled) setScopeConfig(config);
+      })
+      .catch((loadError) => {
+        if (!cancelled) setScopeConfigError(loadError.message);
+      })
+      .finally(() => {
+        if (!cancelled) setScopeConfigLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [cloneDraft, selectedProject?.id, selectedProject?.name, selectedScope?.id, token]);
+
+  const handleSelectProject = (project) => {
+    setSelectedProjectName(project.name);
+    setSelectedSiteName(null);
+    setSelectedEnvName(null);
+    setScopeConfig(null);
+    setScopeConfigError(null);
+    setCloneDraft(null);
+    setPickerLevel('factory');
+  };
+
+  const handleSelectFactory = (siteName) => {
+    setSelectedSiteName(siteName);
+    setSelectedEnvName(null);
+    setScopeConfig(null);
+    setScopeConfigError(null);
+    setCloneDraft(null);
+    setPickerLevel('env');
+  };
+
+  const handleSelectEnv = (envName) => {
+    setSelectedEnvName(envName);
+    setCloneDraft(null);
+  };
+
+  const handlePickerBack = () => {
+    if (pickerLevel === 'env') {
+      setSelectedEnvName(null);
+      setCloneDraft(null);
+      setPickerLevel('factory');
+      return;
+    }
+
+    if (pickerLevel === 'factory') {
+      setSelectedProjectName(null);
+      setSelectedSiteName(null);
+      setSelectedEnvName(null);
+      setScopeConfig(null);
+      setScopeConfigError(null);
+      setCloneDraft(null);
+      setPickerLevel('project');
+    }
+  };
+
+  const handleCreate = async (newProject) => {
+    if (onCreateProject) {
+      const created = await onCreateProject({
+        projectCode: newProject.projectCode,
+        projectName: newProject.name,
+        templateSelections: newProject.templateIds,
+      });
+      setSelectedProjectName(created.name);
+      setShowCreate(false);
+      return;
+    }
+
     setProjects([newProject, ...projects]);
     setSelectedProjectName(newProject.name);
 
@@ -68,26 +250,53 @@ export function Projects({
     setNotification?.(`Project "${newProject.name}" created with ${newProject.templates.length} template${newProject.templates.length === 1 ? '' : 's'}.`);
   };
 
+  const handleSelectCloneSource = ({ projectName, siteName, environmentName, scopeId, sections }) => {
+    setSelectedProjectName(projectName);
+    setSelectedSiteName(siteName);
+    setSelectedEnvName(environmentName);
+    setCloneDraft({
+      projectName,
+      scopeId,
+      sections,
+    });
+    setScopeConfig({
+      projectName,
+      scope: { id: scopeId, siteName, environmentName },
+      sections,
+    });
+    setScopeConfigError(null);
+    setPickerLevel('env');
+    setShowClone(false);
+  };
+
   return (
     <div className="space-y-6 relative">
       <SectionHeader
         title="Projects / Scope"
         description="Inspect project-level, site-level, and environment-level configuration inheritance."
         actions={
-          <button
-            onClick={() => {
-              if (!canCreateProject) return;
-              setShowCreate(true);
-            }}
-            disabled={!canCreateProject}
-            className={`px-4 py-2 rounded-lg text-sm font-medium shadow-sm flex items-center gap-2 ${
-              canCreateProject
-                ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-                : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-            }`}
-          >
-            <Plus size={16} /> Create Project
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowClone(true)}
+              className="px-4 py-2 rounded-lg text-sm font-medium border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 shadow-sm flex items-center gap-2"
+            >
+              <Sparkles size={16} /> Clone Project
+            </button>
+            <button
+              onClick={() => {
+                if (!canCreateProject) return;
+                setShowCreate(true);
+              }}
+              disabled={!canCreateProject}
+              className={`px-4 py-2 rounded-lg text-sm font-medium shadow-sm flex items-center gap-2 ${
+                canCreateProject
+                  ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                  : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+              }`}
+            >
+              <Plus size={16} /> Create Project
+            </button>
+          </div>
         }
       />
 
@@ -99,7 +308,29 @@ export function Projects({
         >
           <div className="px-3 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
             {!listCollapsed ? (
-              <h3 className="font-semibold text-slate-900 px-2">Project List</h3>
+              <div className="min-w-0 flex items-center gap-2">
+                {pickerLevel !== 'project' ? (
+                  <button
+                    onClick={handlePickerBack}
+                    className="p-1.5 rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+                    title="Back"
+                  >
+                    <ChevronRight size={16} className="rotate-180" />
+                  </button>
+                ) : null}
+                <div className="min-w-0 px-1">
+                  <h3 className="font-semibold text-slate-900 truncate">
+                    {pickerLevel === 'project' ? 'Project List' : null}
+                    {pickerLevel === 'factory' ? 'Factory List' : null}
+                    {pickerLevel === 'env' ? 'Environment List' : null}
+                  </h3>
+                  <p className="text-xs text-slate-400 truncate">
+                    {pickerLevel === 'project' ? 'Choose a project first' : null}
+                    {pickerLevel === 'factory' ? selectedProject?.name : null}
+                    {pickerLevel === 'env' ? `${selectedProject?.name} / ${selectedSiteName}` : null}
+                  </p>
+                </div>
+              </div>
             ) : null}
             <button
               onClick={() => setListCollapsed(!listCollapsed)}
@@ -118,7 +349,7 @@ export function Projects({
                 return (
                   <button
                     key={project.name}
-                    onClick={() => setSelectedProjectName(project.name)}
+                    onClick={() => handleSelectProject(project)}
                     title={project.name}
                     className={`w-10 h-10 rounded-lg flex items-center justify-center text-sm font-bold transition-colors ${
                       active
@@ -132,79 +363,70 @@ export function Projects({
               })}
             </div>
           ) : (
-            <div className="divide-y divide-slate-100">
-              {projects.map((project) => (
-                <button
-                  key={project.name}
-                  onClick={() => setSelectedProjectName(project.name)}
-                  className={`w-full text-left px-5 py-4 hover:bg-slate-50 transition-colors ${
-                    selectedProject?.name === project.name ? 'bg-indigo-50' : ''
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="font-semibold text-slate-900">{project.name}</p>
-                      <p className="text-xs text-slate-500 mt-1">{project.owner}</p>
-                    </div>
-                    <ChevronRight size={16} className="text-slate-300" />
-                  </div>
-                  <p className="text-xs text-slate-400 mt-2">{project.summary}</p>
-                </button>
-              ))}
-            </div>
+            <ProjectPickerList
+              level={pickerLevel}
+              projects={projects}
+              loading={loading}
+              error={error}
+              selectedProject={selectedProject}
+              factoryNames={factoryNames}
+              envNames={envNames}
+              selectedSiteName={selectedSiteName}
+              selectedEnvName={selectedEnvName}
+              onSelectProject={handleSelectProject}
+              onSelectFactory={handleSelectFactory}
+              onSelectEnv={handleSelectEnv}
+            />
           )}
         </Card>
 
-        {selectedProject ? (
-          <div className="flex-1 min-w-0 space-y-6">
-            <Card className="p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h3 className="font-bold text-slate-900 text-xl">{selectedProject.name}</h3>
-                  <p className="text-sm text-slate-500 mt-1">{selectedProject.summary}</p>
-                </div>
-                <Badge variant="blue">Project Scope</Badge>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mr-1">
-                  Templates
-                </span>
-                {selectedProject.templates.length === 0 ? (
-                  <span className="text-xs text-slate-400">None applied</span>
-                ) : (
-                  selectedProject.templates.map((t) => (
-                    <Badge key={t} variant="blue">
-                      {t}
-                    </Badge>
-                  ))
-                )}
-              </div>
-            </Card>
-
-            <ScopeMatrix project={selectedProject} onPick={(site, env) => setScope({ site, env })} />
-          </div>
-        ) : null}
+        <div className="flex-1 min-w-0">
+          {selectedScope ? (
+            <TemplateUsagePanel
+              project={selectedProject}
+              selectedScope={selectedScope}
+              scopeConfig={scopeConfig}
+              loading={scopeConfigLoading}
+              error={scopeConfigError}
+              onViewTemplate={setViewingTemplate}
+            />
+            ) : (
+              <ProjectSelectionPlaceholder
+                project={selectedProject}
+                selectedSiteName={selectedSiteName}
+                pickerLevel={pickerLevel}
+                projectCount={projects.length}
+                factoryCount={factoryNames.length}
+                envCount={envNames.length}
+              />
+            )}
+        </div>
       </div>
 
       <AnimatePresence>
-        {scope && selectedProject ? (
-          <ScopeDetailDrawer
-            project={selectedProject}
-            site={scope.site}
-            env={scope.env}
-            onClose={() => setScope(null)}
-            onOpenImpact={onOpenImpact}
-            onProposeChange={onProposeChange}
+        {viewingTemplate ? (
+          <ProjectTemplateViewModal
+            template={viewingTemplate}
+            onClose={() => setViewingTemplate(null)}
           />
         ) : null}
-      </AnimatePresence>
 
-      <AnimatePresence>
+        {showClone ? (
+          <CloneProjectModal
+            projects={projects}
+            initialProjectName={selectedProject?.name}
+            initialSiteName={selectedSiteName}
+            initialEnvName={selectedEnvName}
+            onClose={() => setShowClone(false)}
+            onSelect={handleSelectCloneSource}
+          />
+        ) : null}
+
         {showCreate && canCreateProject ? (
           <CreateProjectModal
             templates={templates}
             existingProjects={projects}
+            templateTypes={templateTypes}
             onClose={() => setShowCreate(false)}
             onCreate={handleCreate}
           />
@@ -212,6 +434,952 @@ export function Projects({
       </AnimatePresence>
     </div>
   );
+}
+
+function ProjectSelectionPlaceholder({
+  project,
+  selectedSiteName,
+  pickerLevel,
+  projectCount,
+  factoryCount,
+  envCount,
+}) {
+  const steps = [
+    {
+      label: 'Project',
+      value: project?.name ?? `${projectCount} available`,
+      done: Boolean(project),
+      active: pickerLevel === 'project',
+    },
+    {
+      label: 'Factory',
+      value: selectedSiteName ?? (project ? `${factoryCount} available` : 'Waiting for project'),
+      done: Boolean(selectedSiteName),
+      active: pickerLevel === 'factory',
+    },
+    {
+      label: 'Environment',
+      value: selectedSiteName ? `${envCount} available` : 'Waiting for factory',
+      done: false,
+      active: pickerLevel === 'env',
+    },
+  ];
+
+  return (
+    <Card className="min-h-[560px] overflow-hidden">
+      <div className="h-full min-h-[560px] flex flex-col">
+        <div className="px-6 py-5 border-b border-slate-100">
+          <p className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest">
+            Project Scope Builder
+          </p>
+          <h3 className="mt-2 text-xl font-bold text-slate-900">Choose a scope to inspect</h3>
+          <p className="mt-1 text-sm text-slate-500">
+            Select a project, then factory, then environment. Template usage appears here after the scope is complete.
+          </p>
+        </div>
+
+        <div className="flex-1 p-6 grid place-items-center">
+          <div className="w-full max-w-2xl space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {steps.map((step, index) => (
+                <div
+                  key={step.label}
+                  className={`rounded-xl border p-4 ${
+                    step.active
+                      ? 'border-indigo-200 bg-indigo-50'
+                      : step.done
+                      ? 'border-emerald-200 bg-emerald-50'
+                      : 'border-slate-200 bg-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                      Step {index + 1}
+                    </span>
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full ${
+                        step.done ? 'bg-emerald-500' : step.active ? 'bg-indigo-500' : 'bg-slate-300'
+                      }`}
+                    />
+                  </div>
+                  <p className="mt-3 text-sm font-bold text-slate-900">{step.label}</p>
+                  <p className="mt-1 text-xs text-slate-500 truncate">{step.value}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-5">
+              <div className="flex items-start gap-3">
+                <div className="mt-0.5 p-2 rounded-lg bg-white border border-slate-200 text-indigo-600">
+                  <Layers size={18} />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">Templates Used will appear here</h4>
+                  <p className="mt-1 text-sm text-slate-500">
+                    The right panel stays as a preview area until an environment is selected, so the final result is focused on one complete scope.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function ProjectPickerList({
+  level,
+  projects,
+  loading,
+  error,
+  selectedProject,
+  factoryNames,
+  envNames,
+  selectedSiteName,
+  selectedEnvName,
+  onSelectProject,
+  onSelectFactory,
+  onSelectEnv,
+}) {
+  if (level === 'project') {
+    return (
+      <div className="divide-y divide-slate-100">
+        {loading ? (
+          <p className="px-5 py-8 text-sm text-slate-400 text-center">Loading projects...</p>
+        ) : null}
+        {!loading && error ? (
+          <p className="px-5 py-8 text-sm text-rose-500 text-center">{error}</p>
+        ) : null}
+        {!loading && !error && projects.length === 0 ? (
+          <p className="px-5 py-8 text-sm text-slate-400 text-center">No projects yet.</p>
+        ) : null}
+        {projects.map((project) => (
+          <button
+            key={project.name}
+            onClick={() => onSelectProject(project)}
+            className={`w-full text-left px-5 py-4 hover:bg-slate-50 transition-colors ${
+              selectedProject?.name === project.name ? 'bg-indigo-50' : ''
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="font-semibold text-slate-900">{project.name}</p>
+                <p className="text-xs text-slate-500 mt-1">{project.owner}</p>
+              </div>
+              <ChevronRight size={16} className="text-slate-300" />
+            </div>
+            <p className="text-xs text-slate-400 mt-2">{project.summary}</p>
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  if (level === 'factory') {
+    return (
+      <div className={`max-h-[640px] overflow-y-auto divide-y divide-slate-100 ${scrollbar.scrollbar}`}>
+        {factoryNames.length === 0 ? (
+          <p className="px-5 py-8 text-sm text-slate-400 text-center">No factory scopes yet.</p>
+        ) : (
+          factoryNames.map((siteName) => {
+            const active = selectedSiteName === siteName;
+            return (
+              <button
+                key={siteName}
+                onClick={() => onSelectFactory(siteName)}
+                className={`w-full px-5 py-4 text-left transition-colors ${
+                  active ? 'bg-indigo-50 text-indigo-900' : 'hover:bg-slate-50 text-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-semibold">{siteName}</span>
+                  <ChevronRight size={16} className="text-slate-300" />
+                </div>
+              </button>
+            );
+          })
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-3 space-y-2">
+      {envNames.length === 0 ? (
+        <p className="px-2 py-6 text-sm text-slate-400 text-center">No environments.</p>
+      ) : (
+        envNames.map((envName) => {
+          const active = selectedEnvName === envName;
+          return (
+            <button
+              key={envName}
+              onClick={() => onSelectEnv(envName)}
+              className={`w-full px-4 py-3 rounded-lg text-left transition-colors border ${
+                active
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-white border-slate-100 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm font-bold">{envName}</span>
+                {active ? <Badge variant="green">Selected</Badge> : null}
+              </div>
+            </button>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+function TemplateUsagePanel({
+  project,
+  selectedScope,
+  scopeConfig,
+  loading,
+  error,
+  onViewTemplate,
+}) {
+  return (
+      <Card className="overflow-hidden min-h-[560px]">
+        <div className="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-4">
+          <div>
+            <h3 className="font-bold text-slate-900">Templates Used</h3>
+            <p className="text-xs text-slate-500 mt-1">
+              {selectedScope
+                ? `${project.name} / ${selectedScope.siteName} / ${selectedScope.environmentName}`
+                : 'Select a factory and environment to view template usage.'}
+            </p>
+          </div>
+          {selectedScope ? <Badge variant="green">{selectedScope.templateCount} templates</Badge> : null}
+        </div>
+
+        <div className={`max-h-[720px] overflow-y-auto p-5 ${scrollbar.scrollbar}`}>
+          {loading ? (
+            <p className="py-16 text-center text-sm text-slate-400">Loading scope config...</p>
+          ) : null}
+
+          {!loading && error ? (
+            <div className="p-4 rounded-lg border border-rose-100 bg-rose-50 text-sm text-rose-600">
+              {error}
+            </div>
+          ) : null}
+
+          {!loading && !error && !selectedScope ? (
+            <p className="py-16 text-center text-sm text-slate-400">No scope selected.</p>
+          ) : null}
+
+          {!loading && !error && selectedScope && scopeConfig?.sections?.length === 0 ? (
+            <p className="py-16 text-center text-sm text-slate-400">
+              This scope does not reference any templates yet.
+            </p>
+          ) : null}
+
+          {!loading && !error && scopeConfig?.sections?.length ? (
+            <div className="space-y-4">
+              <ScopeTemplateOverview
+                project={project}
+                scope={selectedScope}
+                sections={scopeConfig.sections}
+              />
+              {scopeConfig.sections.map((section) => (
+                <ProjectConfigSection
+                  key={`${section.templateId}-${section.priority}`}
+                  section={section}
+                  onViewTemplate={onViewTemplate}
+                />
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </Card>
+  );
+}
+
+function ScopeTemplateOverview({ project, scope, sections }) {
+  const typeCount = new Set(sections.map((section) => section.templateType?.name).filter(Boolean)).size;
+  const keyCount = sections.reduce((sum, section) => sum + (section.keyPaths?.length ?? section.keys?.length ?? 0), 0);
+
+  return (
+    <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <p className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest">
+            Selected Scope
+          </p>
+          <h4 className="mt-1 text-base font-bold text-slate-950">
+            {project.name} / {scope.siteName} / {scope.environmentName}
+          </h4>
+          <p className="mt-1 text-xs text-slate-500">
+            This view shows which Template variants are referenced by the selected scope.
+          </p>
+        </div>
+        <div className="grid grid-cols-3 gap-2 text-center shrink-0">
+          <ScopeStat label="Types" value={typeCount} />
+          <ScopeStat label="Files" value={sections.length} />
+          <ScopeStat label="Keys" value={keyCount} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ScopeStat({ label, value }) {
+  return (
+    <div className="min-w-16 rounded-lg bg-white border border-indigo-100 px-3 py-2">
+      <p className="text-sm font-bold text-slate-900">{value}</p>
+      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{label}</p>
+    </div>
+  );
+}
+
+function ProjectConfigSection({ section, onViewTemplate }) {
+  const keys = section.keys ?? (section.keyPaths ?? []).map((key) => ({ key, defaultValue: '' }));
+  const previewKeys = keys.slice(0, 6);
+  const remainingKeyCount = Math.max(keys.length - previewKeys.length, 0);
+  const cloneSource = section.cloneSource;
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="p-4 flex flex-col gap-4">
+        <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="blue">{section.templateType?.name ?? 'Template'}</Badge>
+              <Badge variant="neutral">{String(section.format ?? '').toUpperCase()}</Badge>
+              <Badge variant="green">{section.status}</Badge>
+            </div>
+            <h4 className="mt-2 text-sm font-bold text-slate-900 break-words">{section.templateName}</h4>
+            <p className="mt-1 text-xs text-slate-500">
+              Priority {section.priority} / {keys.length} key{keys.length === 1 ? '' : 's'}
+            </p>
+            {cloneSource ? (
+              <p className="mt-1 text-xs text-slate-500">
+                Source: <span className="font-semibold text-slate-700">{cloneSource.siteName}</span> /{' '}
+                <span className="font-semibold text-slate-700">{cloneSource.environmentName}</span>
+              </p>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {cloneSource?.mixed ? <Badge variant="orange">Mixed source</Badge> : null}
+            {onViewTemplate ? (
+              <button
+                onClick={() => onViewTemplate(section)}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 transition-colors"
+              >
+                View
+              </button>
+            ) : null}
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+              Template Source
+            </span>
+          </div>
+        </div>
+
+        {previewKeys.length ? (
+          <div className="flex flex-wrap gap-2">
+            {previewKeys.map((item) => (
+              <span
+                key={item.key}
+                className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs"
+              >
+                <span className="font-mono font-semibold text-slate-700">{item.key}</span>
+                <span className="text-slate-400">{item.defaultValue}</span>
+              </span>
+            ))}
+            {remainingKeyCount ? (
+              <span className="inline-flex items-center px-2.5 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold text-slate-500">
+                +{remainingKeyCount} more
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function ProjectTemplateViewModal({ template, onClose }) {
+  const keys = template.keys ?? (template.keyPaths ?? []).map((key) => ({ key, defaultValue: '' }));
+  const source = template.cloneSource;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      onClick={onClose}
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/35 backdrop-blur-[2px]"
+    >
+      <motion.div
+        initial={{ opacity: 0, scale: 0.96, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.96, y: 12 }}
+        transition={{ duration: 0.18 }}
+        onClick={(event) => event.stopPropagation()}
+        className="w-full max-w-5xl h-[min(86vh,900px)] bg-white shadow-2xl border border-slate-200 rounded-xl overflow-hidden flex flex-col"
+      >
+        <div className="p-6 border-b border-slate-100 shrink-0">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="blue">{template.templateType?.name ?? 'Template'}</Badge>
+                <Badge variant="neutral">{String(template.format ?? '').toUpperCase()}</Badge>
+                <Badge variant={template.status === 'active' ? 'green' : 'neutral'}>{template.status ?? 'draft'}</Badge>
+                {source?.mixed ? <Badge variant="orange">Mixed source</Badge> : null}
+              </div>
+              <h3 className="mt-3 font-bold text-xl text-slate-900 leading-tight break-words">
+                {template.templateName ?? template.name}
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">
+                Priority {template.priority ?? '—'} / {keys.length} key{keys.length === 1 ? '' : 's'}
+              </p>
+              {source ? (
+                <p className="text-xs text-slate-500 mt-1">
+                  Source scope: <span className="font-semibold text-slate-700">{source.siteName}</span> /{' '}
+                  <span className="font-semibold text-slate-700">{source.environmentName}</span>
+                </p>
+              ) : null}
+            </div>
+            <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-md transition-colors shrink-0">
+              <X size={20} className="text-slate-400" />
+            </button>
+          </div>
+        </div>
+
+        <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain p-6 space-y-5 ${scrollbar.scrollbar}`}>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <section className="space-y-2">
+              <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-widest px-1">
+                <span>Raw content</span>
+                <span>{template.format}</span>
+              </div>
+              <pre className="min-h-56 p-4 rounded-lg border border-slate-200 bg-slate-950 text-slate-100 text-xs leading-relaxed overflow-x-auto whitespace-pre-wrap">
+                {formatConfigContent(template.format, template.rawContent, template.parsedContent)}
+              </pre>
+            </section>
+
+            <section className="space-y-2">
+              <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-widest px-1">
+                <span>Parsed content</span>
+                <span>{keys.length} leaf keys</span>
+              </div>
+              <pre className="min-h-56 p-4 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs leading-relaxed overflow-x-auto whitespace-pre-wrap">
+                {formatParsedContent(template.parsedContent)}
+              </pre>
+            </section>
+          </div>
+
+          <section className="space-y-3">
+            <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-widest px-1">
+              <span>Detected keys</span>
+              <span>Template values</span>
+            </div>
+            {keys.length === 0 ? (
+              <p className="p-4 rounded-lg border border-dashed border-slate-200 text-center text-xs text-slate-400">
+                No keys detected in this template.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {keys.map((item) => (
+                  <div key={item.key} className="p-3 rounded-lg border border-slate-100 bg-slate-50/50">
+                    <p className="text-xs font-mono font-semibold text-slate-800 break-words">{item.key}</p>
+                    <p className="text-[11px] text-slate-500 mt-1 break-words">Value: {item.defaultValue}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+function CloneProjectModal({
+  projects,
+  initialProjectName,
+  initialSiteName,
+  initialEnvName,
+  onClose,
+  onSelect,
+}) {
+  const [projectName, setProjectName] = useState(initialProjectName ?? projects[0]?.name ?? null);
+  const [viewingTemplate, setViewingTemplate] = useState(null);
+  const selectedProject = projects.find((project) => project.name === projectName) ?? projects[0] ?? null;
+  const factoryScopes = useMemo(
+    () => (selectedProject?.scopes ?? []).filter((item) => item.siteName && item.environmentName),
+    [selectedProject],
+  );
+  const factoryNames = useMemo(
+    () => Array.from(new Set(factoryScopes.map((item) => item.siteName))).sort(),
+    [factoryScopes],
+  );
+  const [siteName, setSiteName] = useState(initialSiteName ?? factoryNames[0] ?? null);
+  const envNames = useMemo(
+    () => sortEnvironmentNames(Array.from(new Set(
+      factoryScopes
+        .filter((item) => !siteName || item.siteName === siteName)
+        .map((item) => item.environmentName),
+    ))),
+    [factoryScopes, siteName],
+  );
+  const [environmentName, setEnvironmentName] = useState(initialEnvName ?? envNames[0] ?? null);
+  const selectedScope = factoryScopes.find(
+    (item) => item.siteName === siteName && item.environmentName === environmentName,
+  ) ?? null;
+  const sections = selectedScope?.sections ?? [];
+  const [templateSourceScopes, setTemplateSourceScopes] = useState({});
+  const effectiveSections = useMemo(() => {
+    if (!selectedScope) return [];
+
+    return sections.map((section) => {
+      const key = templateTypeKey(section);
+      const overrideScopeId = templateSourceScopes[key];
+      const sourceScope = factoryScopes.find((item) => item.id === overrideScopeId) ?? selectedScope;
+      const sourceSection = (sourceScope.sections ?? []).find((candidate) => (
+        templateTypeKey(candidate) === key
+      )) ?? section;
+
+      return {
+        ...sourceSection,
+        cloneSource: {
+          scopeId: sourceScope.id,
+          siteName: sourceScope.siteName,
+          environmentName: sourceScope.environmentName,
+          mixed: sourceScope.id !== selectedScope.id,
+        },
+      };
+    });
+  }, [factoryScopes, sections, selectedScope, templateSourceScopes]);
+  const mixedTemplateCount = effectiveSections.filter((section) => section.cloneSource?.mixed).length;
+
+  useEffect(() => {
+    if (!selectedProject) return;
+    const nextSite = factoryNames.includes(siteName) ? siteName : factoryNames[0] ?? null;
+    if (nextSite !== siteName) {
+      setSiteName(nextSite);
+      setEnvironmentName(null);
+    }
+  }, [factoryNames, selectedProject, siteName]);
+
+  useEffect(() => {
+    const nextEnv = envNames.includes(environmentName) ? environmentName : envNames[0] ?? null;
+    if (nextEnv !== environmentName) {
+      setEnvironmentName(nextEnv);
+    }
+  }, [envNames, environmentName]);
+
+  const selectProject = (nextProjectName) => {
+    setProjectName(nextProjectName);
+    setSiteName(null);
+    setEnvironmentName(null);
+    setTemplateSourceScopes({});
+  };
+
+  const selectBaseFactory = (nextSiteName) => {
+    setSiteName(nextSiteName);
+    setEnvironmentName(null);
+    setTemplateSourceScopes({});
+  };
+
+  const selectBaseEnvironment = (nextEnvironmentName) => {
+    setEnvironmentName(nextEnvironmentName);
+    setTemplateSourceScopes({});
+  };
+
+  const updateTemplateSource = (section, nextSiteName, nextEnvName) => {
+    const nextScope = factoryScopes.find((item) => (
+      item.siteName === nextSiteName && item.environmentName === nextEnvName
+    ));
+    if (!nextScope) return;
+
+    const key = templateTypeKey(section);
+    setTemplateSourceScopes((current) => {
+      const next = { ...current };
+      if (nextScope.id === selectedScope?.id) {
+        delete next[key];
+      } else {
+        next[key] = nextScope.id;
+      }
+      return next;
+    });
+  };
+
+  const submit = () => {
+    if (!selectedProject || !siteName || !environmentName) return;
+    onSelect({
+      projectName: selectedProject.name,
+      siteName,
+      environmentName,
+      scopeId: selectedScope?.id,
+      sections: effectiveSections,
+    });
+  };
+
+  return (
+    <>
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={onClose}
+        className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-40"
+      />
+      <motion.div
+        initial={{ opacity: 0, y: 20, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 20, scale: 0.97 }}
+        transition={{ type: 'spring', damping: 28, stiffness: 260 }}
+        className="fixed inset-x-0 top-[5vh] mx-auto w-[min(1120px,94vw)] max-h-[90vh] bg-white rounded-2xl shadow-2xl z-50 flex flex-col overflow-hidden"
+      >
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-white">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2 rounded-lg bg-indigo-600 text-white shrink-0">
+              <Sparkles size={18} />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-bold text-slate-900">Clone Project Source</h3>
+              <p className="text-xs text-slate-500 truncate">
+                Choose a project, factory, and environment to inspect the final config source.
+              </p>
+            </div>
+          </div>
+          <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-md">
+            <X size={18} className="text-slate-400" />
+          </button>
+        </div>
+
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)] overflow-hidden">
+          <div className={`border-r border-slate-100 p-5 overflow-y-auto space-y-5 ${scrollbar.scrollbar}`}>
+            <CloneSelectGroup title="Project">
+              {projects.map((project) => (
+                <CloneOption
+                  key={project.name}
+                  active={selectedProject?.name === project.name}
+                  title={project.name}
+                  description={project.summary}
+                  onClick={() => selectProject(project.name)}
+                />
+              ))}
+            </CloneSelectGroup>
+
+            <CloneSelectGroup title="Factory">
+              {factoryNames.length === 0 ? (
+                <p className="text-xs text-slate-400 px-2 py-3">No factories for this project.</p>
+              ) : (
+                factoryNames.map((factoryName) => (
+                  <CloneOption
+                    key={factoryName}
+                    active={siteName === factoryName}
+                    title={factoryName}
+                    description={`${envNames.length || 4} environment options`}
+                    onClick={() => selectBaseFactory(factoryName)}
+                  />
+                ))
+              )}
+            </CloneSelectGroup>
+
+            <CloneSelectGroup title="Environment">
+              {envNames.length === 0 ? (
+                <p className="text-xs text-slate-400 px-2 py-3">Select a factory first.</p>
+              ) : (
+                envNames.map((envName) => (
+                  <CloneOption
+                    key={envName}
+                    active={environmentName === envName}
+                    title={envName}
+                    description="Final config source"
+                    onClick={() => selectBaseEnvironment(envName)}
+                  />
+                ))
+              )}
+            </CloneSelectGroup>
+          </div>
+
+          <div className={`overflow-y-auto p-6 bg-slate-50/50 ${scrollbar.scrollbar}`}>
+            <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-100 flex flex-col md:flex-row md:items-start justify-between gap-3">
+                <div>
+                  <p className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest">
+                    Final Config Preview
+                  </p>
+                  <h4 className="mt-1 text-base font-bold text-slate-900">
+                    {selectedProject?.name ?? 'Select project'} / {siteName ?? 'Factory'} / {environmentName ?? 'Environment'}
+                  </h4>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Start from the base scope, then mix individual template sources when needed.
+                  </p>
+                </div>
+                {selectedScope ? (
+                  <div className="flex items-center gap-2">
+                    {mixedTemplateCount ? <Badge variant="orange">{mixedTemplateCount} mixed</Badge> : null}
+                    <Badge variant="green">{effectiveSections.length} templates</Badge>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="p-5">
+                {!selectedScope ? (
+                  <div className="py-16 text-center">
+                    <p className="text-sm font-semibold text-slate-600">Select a complete source scope.</p>
+                    <p className="mt-1 text-xs text-slate-400">Project, factory, and environment are required.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <CloneBaseScopeSummary
+                      project={selectedProject}
+                      scope={selectedScope}
+                      sections={effectiveSections}
+                      mixedTemplateCount={mixedTemplateCount}
+                    />
+                    <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4">
+                      <p className="text-sm font-bold text-slate-900">Template source mixing</p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Each template type starts from the selected base scope. Change Factory or Environment on a row to pull that template from another scope.
+                      </p>
+                    </div>
+                    {effectiveSections.map((section) => (
+                      <CloneTemplateSourceCard
+                        key={`${section.templateId}-${section.priority}`}
+                        section={section}
+                        factoryScopes={factoryScopes}
+                        factoryNames={factoryNames}
+                        onSourceChange={updateTemplateSource}
+                        onViewTemplate={setViewingTemplate}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="px-6 py-4 border-t border-slate-100 bg-white flex items-center justify-between gap-3">
+          <p className="text-xs text-slate-500">
+            Clone creation will use this selected source scope as the reference config.
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={submit}
+              disabled={!selectedScope}
+              className={`px-4 py-2 rounded-lg text-sm font-semibold text-white ${
+                selectedScope
+                  ? 'bg-indigo-600 hover:bg-indigo-700'
+                  : 'bg-slate-300 cursor-not-allowed'
+              }`}
+            >
+              Select Clone Source
+            </button>
+          </div>
+        </div>
+      </motion.div>
+      <AnimatePresence>
+        {viewingTemplate ? (
+          <ProjectTemplateViewModal
+            template={viewingTemplate}
+            onClose={() => setViewingTemplate(null)}
+          />
+        ) : null}
+      </AnimatePresence>
+    </>
+  );
+}
+
+function CloneBaseScopeSummary({ project, scope, sections, mixedTemplateCount }) {
+  const typeCount = new Set(sections.map((section) => section.templateType?.name).filter(Boolean)).size;
+  const keyCount = sections.reduce((sum, section) => sum + (section.keyPaths?.length ?? section.keys?.length ?? 0), 0);
+
+  return (
+    <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 p-4">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest">
+            Base Selected Scope
+          </p>
+          <h4 className="mt-1 text-base font-bold text-slate-950 break-words">
+            {project.name} / {scope.siteName} / {scope.environmentName}
+          </h4>
+          <p className="mt-1 text-xs text-slate-500">
+            All template rows start from this scope unless you change their source.
+          </p>
+        </div>
+        <div className="grid grid-cols-4 gap-2 text-center shrink-0">
+          <ScopeStat label="Types" value={typeCount} />
+          <ScopeStat label="Files" value={sections.length} />
+          <ScopeStat label="Keys" value={keyCount} />
+          <ScopeStat label="Mixed" value={mixedTemplateCount} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CloneTemplateSourceCard({ section, factoryScopes, factoryNames, onSourceChange, onViewTemplate }) {
+  const source = section.cloneSource;
+  const sourceSiteName = source?.siteName ?? factoryNames[0] ?? '';
+  const keys = section.keys ?? (section.keyPaths ?? []).map((key) => ({ key, defaultValue: '' }));
+  const previewKeys = keys.slice(0, 6);
+  const remainingKeyCount = Math.max(keys.length - previewKeys.length, 0);
+  const envOptions = sortEnvironmentNames(Array.from(new Set(
+    factoryScopes
+      .filter((scope) => scope.siteName === sourceSiteName)
+      .map((scope) => scope.environmentName),
+  )));
+
+  const handleFactoryChange = (event) => {
+    const nextSiteName = event.target.value;
+    const nextEnvName = sortEnvironmentNames(Array.from(new Set(
+      factoryScopes
+        .filter((scope) => scope.siteName === nextSiteName)
+        .map((scope) => scope.environmentName),
+    )))[0];
+    if (nextEnvName) onSourceChange(section, nextSiteName, nextEnvName);
+  };
+
+  const handleEnvChange = (event) => {
+    onSourceChange(section, sourceSiteName, event.target.value);
+  };
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="p-4 flex flex-col gap-4">
+        <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="blue">{section.templateType?.name ?? 'Template'}</Badge>
+              <Badge variant="neutral">{String(section.format ?? '').toUpperCase()}</Badge>
+              {source?.mixed ? <Badge variant="orange">Mixed source</Badge> : <Badge variant="neutral">Base source</Badge>}
+              <button
+                onClick={() => onViewTemplate(section)}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 transition-colors"
+              >
+                View
+              </button>
+            </div>
+            <h4 className="mt-2 text-sm font-bold text-slate-900 break-words">{section.templateName}</h4>
+            <p className="mt-1 text-xs text-slate-500">
+              Source: <span className="font-semibold text-slate-700">{sourceSiteName}</span> /{' '}
+              <span className="font-semibold text-slate-700">{source?.environmentName}</span>
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-[260px]">
+            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+              Factory
+              <select
+                value={sourceSiteName}
+                onChange={handleFactoryChange}
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              >
+                {factoryNames.map((factoryName) => (
+                  <option key={factoryName} value={factoryName}>{factoryName}</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+              Environment
+              <select
+                value={source?.environmentName ?? ''}
+                onChange={handleEnvChange}
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              >
+                {envOptions.map((envName) => (
+                  <option key={envName} value={envName}>{envName}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+
+        {previewKeys.length ? (
+          <div className="flex flex-wrap gap-2">
+            {previewKeys.map((item) => (
+              <span
+                key={item.key}
+                className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs"
+              >
+                <span className="font-mono font-semibold text-slate-700">{item.key}</span>
+                <span className="text-slate-400">{item.defaultValue}</span>
+              </span>
+            ))}
+            {remainingKeyCount ? (
+              <span className="inline-flex items-center px-2.5 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold text-slate-500">
+                +{remainingKeyCount} more
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function templateTypeKey(section) {
+  return section.templateType?.id ?? section.templateType?.code ?? section.templateType?.name ?? section.templateName;
+}
+
+function CloneSelectGroup({ title, children }) {
+  return (
+    <section>
+      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2">{title}</p>
+      <div className="space-y-2">{children}</div>
+    </section>
+  );
+}
+
+function CloneOption({ active, title, description, onClick }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`w-full text-left rounded-lg border px-3 py-2.5 transition-colors ${
+        active
+          ? 'border-indigo-200 bg-indigo-50 text-indigo-900'
+          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold truncate">{title}</p>
+          {description ? <p className="mt-0.5 text-[11px] text-slate-400 truncate">{description}</p> : null}
+        </div>
+        {active ? <Badge variant="blue">Selected</Badge> : null}
+      </div>
+    </button>
+  );
+}
+
+function ProjectCodePanel({ title, content, dark = false }) {
+  return (
+    <div className={`font-mono text-xs overflow-x-auto ${dark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-700 xl:border-l border-slate-100'}`}>
+      <div className={`px-3 py-2 text-[10px] font-bold uppercase tracking-widest border-b ${
+        dark ? 'text-slate-400 border-slate-800 bg-slate-900' : 'text-slate-400 border-slate-100 bg-slate-50'
+      }`}>
+        {title}
+      </div>
+      <pre className="p-4 whitespace-pre-wrap break-words leading-relaxed">{content}</pre>
+    </div>
+  );
+}
+
+function sortEnvironmentNames(values) {
+  const order = new Map([
+    ['Development', 0],
+    ['Testing', 1],
+    ['Staging', 2],
+    ['Production', 3],
+  ]);
+
+  return [...values].sort((left, right) => (
+    (order.get(left) ?? 99) - (order.get(right) ?? 99) || left.localeCompare(right)
+  ));
 }
 
 function ScopeMatrix({ project, onPick }) {
@@ -480,7 +1648,8 @@ function ScopeDetailDrawer({ project, site, env, onClose, onOpenImpact, onPropos
   );
 }
 
-function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) {
+function CreateProjectModal({ templates, existingProjects, templateTypes, onClose, onCreate }) {
+  const [projectCode, setProjectCode] = useState('');
   const [name, setName] = useState('');
   const [owner, setOwner] = useState('');
   const [cloneFrom, setCloneFrom] = useState(null);
@@ -494,14 +1663,23 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
     const q = templateQuery.trim().toLowerCase();
     if (!q) return templates;
     return templates.filter(
-      (t) => t.name.toLowerCase().includes(q) || t.description.toLowerCase().includes(q),
+      (t) =>
+        t.name.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q) ||
+        String(t.templateType?.name ?? '').toLowerCase().includes(q),
     );
   }, [templates, templateQuery]);
 
-  const toggleTemplate = (tName) => {
+  const toggleTemplate = (template) => {
     const next = new Set(picked);
-    if (next.has(tName)) next.delete(tName);
-    else next.add(tName);
+    if (next.has(template.id)) {
+      next.delete(template.id);
+    } else {
+      templates
+        .filter((item) => item.templateType?.id && item.templateType.id === template.templateType?.id)
+        .forEach((item) => next.delete(item.id));
+      next.add(template.id);
+    }
     setPicked(next);
   };
 
@@ -527,25 +1705,30 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
       return;
     }
     setCloneFrom(project);
-    setPicked(new Set(project.templates));
+    setPicked(new Set((project.templateSelections ?? [])
+      .map((selection) => selection.templateId)
+      .filter(Boolean)));
     setSites(project.sites);
     setEnvs(new Set(project.environments));
   };
 
   const nameConflict = name.trim() && existingProjects.some((p) => p.name === name.trim());
+  const codeConflict = projectCode.trim() && existingProjects.some((p) => p.code === projectCode.trim());
   const canSubmit =
-    name.trim().length > 0 && !nameConflict && owner.trim().length > 0 && picked.size > 0;
+    projectCode.trim().length > 0 && name.trim().length > 0 && !nameConflict && !codeConflict && picked.size > 0;
 
   const submit = () => {
     if (!canSubmit) return;
-    const pickedTemplates = templates.filter((t) => picked.has(t.name));
+    const pickedTemplates = templates.filter((t) => picked.has(t.id));
     const inheritedKeys = pickedTemplates.flatMap((t) => t.keys.map((k) => k.key));
     onCreate({
+      projectCode: projectCode.trim(),
       name: name.trim(),
       owner: owner.trim(),
       sites: sites.length > 0 ? sites : ['Global'],
       environments: Array.from(envs),
-      templates: Array.from(picked),
+      templateIds: Array.from(picked),
+      templates: pickedTemplates.map((template) => template.name),
       overrides: [],
       summary: `${inheritedKeys.length} inherited keys / 0 active overrides / 0 pending approvals`,
     });
@@ -590,6 +1773,16 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
               <ModalLabel>Basics</ModalLabel>
               <div className="grid grid-cols-2 gap-2">
                 <input
+                  value={projectCode}
+                  onChange={(e) => setProjectCode(e.target.value)}
+                  placeholder="Project code (e.g., core-api)"
+                  className={`px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 ${
+                    codeConflict
+                      ? 'border-rose-300 focus:ring-rose-500/20'
+                      : 'border-slate-200 focus:ring-indigo-500/20'
+                  }`}
+                />
+                <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Project name"
@@ -608,6 +1801,9 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
               </div>
               {nameConflict ? (
                 <p className="text-[11px] text-rose-600">A project named "{name.trim()}" already exists.</p>
+              ) : null}
+              {codeConflict ? (
+                <p className="text-[11px] text-rose-600">A project code "{projectCode.trim()}" already exists.</p>
               ) : null}
             </section>
 
@@ -657,11 +1853,11 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
                     <p className="text-xs text-slate-400 px-3 py-4 text-center">No templates match.</p>
                   ) : (
                     filteredTemplates.map((t) => {
-                      const checked = picked.has(t.name);
+                      const checked = picked.has(t.id);
                       return (
                         <button
                           key={t.id}
-                          onClick={() => toggleTemplate(t.name)}
+                          onClick={() => toggleTemplate(t)}
                           className={`w-full flex items-start gap-3 px-3 py-2.5 text-left border-b border-slate-50 last:border-b-0 transition-colors ${
                             checked ? 'bg-indigo-50' : 'hover:bg-slate-50'
                           }`}
@@ -677,7 +1873,9 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
                           </div>
                           <div className="flex-1 min-w-0">
                             <p className="text-sm font-semibold text-slate-900 truncate">{t.name}</p>
-                            <p className="text-[11px] text-slate-500 truncate">{t.description}</p>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {t.templateType?.name ?? 'No type'} · {t.description}
+                            </p>
                           </div>
                           <span className="text-[10px] text-slate-400 shrink-0">{t.keysCount} keys</span>
                         </button>
@@ -761,9 +1959,20 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
             <div className="mt-3 p-4 rounded-xl bg-white border border-slate-200 space-y-3">
               <div>
                 <p className="font-bold text-slate-900 text-base">{name.trim() || 'Untitled project'}</p>
-                <p className="text-xs text-slate-500">{owner.trim() || 'No owner'}</p>
+                <p className="text-xs text-slate-500">{projectCode.trim() || 'No code'}</p>
               </div>
-              <PreviewRow label="Templates" items={Array.from(picked)} emptyText="None selected" />
+              <PreviewRow
+                label="Templates"
+                items={templates.filter((template) => picked.has(template.id)).map((template) => template.name)}
+                emptyText="None selected"
+              />
+              <PreviewRow
+                label="Selected types"
+                items={templates
+                  .filter((template) => picked.has(template.id))
+                  .map((template) => template.templateType?.name ?? 'No type')}
+                emptyText="None selected"
+              />
               <PreviewRow label="Sites" items={sites} emptyText="None" />
               <PreviewRow label="Environments" items={Array.from(envs)} emptyText="None" />
             </div>
@@ -775,7 +1984,7 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
                   This project will inherit{' '}
                   <b>
                     {templates
-                      .filter((t) => picked.has(t.name))
+                      .filter((t) => picked.has(t.id))
                       .reduce((sum, t) => sum + t.keysCount, 0)}{' '}
                     keys
                   </b>{' '}
@@ -791,7 +2000,7 @@ function CreateProjectModal({ templates, existingProjects, onClose, onCreate }) 
           <p className="text-xs text-slate-400">
             {canSubmit
               ? 'Ready to create.'
-              : 'Name, owner, and at least one template are required.'}
+              : 'Project code, name, and at least one template are required.'}
           </p>
           <div className="flex gap-2">
             <button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">

@@ -8,6 +8,9 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -41,6 +44,10 @@ public class Configuration {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private ConfigurationKind kind = ConfigurationKind.configuration;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "template_type_id")
+    private TemplateType templateType;
 
     @Column(nullable = false)
     private Integer version = 1;
@@ -81,6 +88,20 @@ public class Configuration {
         this.createdBy = createdBy;
     }
 
+    public Configuration(
+            String name,
+            ConfigurationFormat format,
+            String rawContent,
+            JsonNode parsedContent,
+            ConfigurationKind kind,
+            TemplateType templateType,
+            ConfigurationStatus status,
+            UUID createdBy
+    ) {
+        this(name, format, rawContent, parsedContent, kind, status, createdBy);
+        this.templateType = templateType;
+    }
+
     public void update(
             String name,
             ConfigurationFormat format,
@@ -93,6 +114,18 @@ public class Configuration {
         this.rawContent = rawContent;
         this.parsedContent = parsedContent;
         this.status = status;
+    }
+
+    public void updateTemplate(
+            String name,
+            ConfigurationFormat format,
+            String rawContent,
+            JsonNode parsedContent,
+            TemplateType templateType,
+            ConfigurationStatus status
+    ) {
+        update(name, format, rawContent, parsedContent, status);
+        this.templateType = templateType;
     }
 
     public void archive() {
@@ -121,6 +154,10 @@ public class Configuration {
 
     public ConfigurationKind getKind() {
         return kind;
+    }
+
+    public TemplateType getTemplateType() {
+        return templateType;
     }
 
     public Integer getVersion() {

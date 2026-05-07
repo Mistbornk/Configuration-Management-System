@@ -6,3 +6,4 @@
 /coverage/*
 /backend/target/*
 *.nvmrc
+.vscode/
