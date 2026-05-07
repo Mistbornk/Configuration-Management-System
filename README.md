@@ -8,6 +8,65 @@ This repository contains a small full-stack workspace:
 
 ## Quick Start
 
+### Requirements
+
+- Node.js `20.19+`
+- Java `21+` or newer
+- Maven
+- Docker, if you want to run PostgreSQL locally in a container
+
+Default local ports:
+
+```text
+Frontend:   http://127.0.0.1:5173
+Backend:    http://127.0.0.1:8080
+PostgreSQL: localhost:5432
+```
+
+### 1. Start PostgreSQL
+
+If you do not already have a local PostgreSQL database, start one with Docker:
+
+```bash
+docker run --name cloud-native-postgres \
+  -e POSTGRES_USER=cloudnative \
+  -e POSTGRES_PASSWORD=cloudnative \
+  -e POSTGRES_DB=cloud_native_db \
+  -p 5432:5432 \
+  -d postgres:15
+```
+
+If the container already exists:
+
+```bash
+docker start cloud-native-postgres
+```
+
+The backend defaults to:
+
+```text
+DATABASE_URL=jdbc:postgresql://localhost:5432/cloud_native_db
+DATABASE_USERNAME=cloudnative
+DATABASE_PASSWORD=cloudnative
+```
+
+### 2. Start Backend
+
+```bash
+cd backend
+mvn spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+The backend runs on `http://127.0.0.1:8080`.
+
+Flyway applies database migrations on startup. Current seed data includes:
+
+- template types such as Application Config, Database Config, Cache Config, Security / Auth Config
+- an `AI Agent` project
+- 12 factories, `Factory A` through `Factory L`
+- 4 environments: Development, Testing, Staging, Production
+- sample template selections for project scope preview
+
 ### Frontend
 
 ```bash
@@ -16,7 +75,9 @@ npm install
 npm run dev
 ```
 
-### Backend
+The frontend runs on `http://127.0.0.1:5173`.
+
+### Backend Details
 
 See [backend/README.md](backend/README.md) for the full backend workflow, including PostgreSQL setup, Flyway notes, backend testing, and coverage usage.
 
@@ -26,6 +87,34 @@ If you already have PostgreSQL ready:
 cd backend
 mvn spring-boot:run -Dspring-boot.run.profiles=dev
 ```
+
+## How To Use The App
+
+1. Open `http://127.0.0.1:5173`.
+2. Register or log in from the auth screen.
+3. Use `Search` to search backend configurations and templates.
+4. Use `Templates` to create, inspect, edit, and delete reusable config fragments.
+5. Use `Projects` to inspect project scope configuration.
+
+The current Project flow is:
+
+```text
+Project List -> Factory List -> Environment List -> Templates Used
+```
+
+After selecting a project, factory, and environment, the right panel shows which template files are used by that scope.
+
+The `Clone Project` button opens a clone source picker:
+
+```text
+Select base Project / Factory / Environment
+Review final config preview
+Optionally mix individual template sources from other Factory / Environment scopes
+View template details from each row
+Select Clone Source
+```
+
+The clone flow is currently a frontend workflow preview. It can compose and display a mixed clone source in the UI, but it does not yet persist a cloned project to the backend.
 
 ## Testing
 
