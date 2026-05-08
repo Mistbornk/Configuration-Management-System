@@ -5,7 +5,14 @@ import { Toast } from './components/layout/Toast.jsx';
 import { KeyImpactModal } from './components/KeyImpactModal.jsx';
 import { useAutoDismiss } from './hooks/useAutoDismiss.js';
 import { fetchConfigurations } from './api/configurations.js';
-import { createTemplate, fetchTemplates } from './api/templates.js';
+import {
+  createTemplate,
+  deleteTemplate,
+  fetchTemplateTypes,
+  fetchTemplates,
+  updateTemplate,
+} from './api/templates.js';
+import { createProject, fetchProjects } from './api/projects.js';
 import { projectRows } from './data/projects.js';
 import { templateRows } from './data/templates.js';
 import { PAGES, navGroups } from './data/navigation.js';
@@ -59,6 +66,10 @@ export default function PrototypeUI() {
   const [configsError, setConfigsError] = useState(null);
   const [templatesLoading, setTemplatesLoading] = useState(false);
   const [templatesError, setTemplatesError] = useState(null);
+  const [templateTypes, setTemplateTypes] = useState([]);
+  const [templateTypesError, setTemplateTypesError] = useState(null);
+  const [projectsLoading, setProjectsLoading] = useState(false);
+  const [projectsError, setProjectsError] = useState(null);
   const [projects, setProjects] = useState(projectRows);
   const [templates, setTemplates] = useState(templateRows);
   const [impactKey, setImpactKey] = useState(null);
@@ -134,10 +145,91 @@ export default function PrototypeUI() {
     };
   }, [token]);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    setTemplateTypesError(null);
+
+    fetchTemplateTypes(token)
+      .then((items) => {
+        if (cancelled) return;
+        setTemplateTypes(items);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setTemplateTypes([]);
+          setTemplateTypesError(`Failed to load template types: ${error.message}`);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    setProjectsLoading(true);
+    setProjectsError(null);
+
+    fetchProjects(token)
+      .then((items) => {
+        if (cancelled) return;
+        const displayProjects = items.some((project) => project.name === 'AI Agent')
+          ? items
+          : [projectRows[0], ...items];
+        setProjects(displayProjects);
+        const first = displayProjects[0];
+        if (first) {
+          setGlobalScope({
+            project: first.name,
+            site: first.sites[0] ?? 'Global',
+            env: first.environments[0] ?? 'Production',
+          });
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setProjects(projectRows);
+          setProjectsError(`Failed to load projects: ${error.message}`);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setProjectsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
   const handleCreateTemplate = async (payload) => {
     const created = await createTemplate(payload, token);
     setTemplates((current) => [created, ...current]);
     setNotification(`Template "${created.name}" created.`);
+    return created;
+  };
+
+  const handleUpdateTemplate = async (payload) => {
+    const updated = await updateTemplate(payload, token);
+    setTemplates((current) => current.map((template) => (
+      template.id === updated.id ? updated : template
+    )));
+    setNotification(`Template "${updated.name}" updated.`);
+    return updated;
+  };
+
+  const handleDeleteTemplate = async (templateId) => {
+    await deleteTemplate(templateId, token);
+    setTemplates((current) => current.filter((template) => template.id !== templateId));
+    setNotification('Template deleted.');
+  };
+
+  const handleCreateProject = async (payload) => {
+    const created = await createProject(payload, token);
+    setProjects((current) => [created, ...current]);
+    setNotification(`Project "${created.name}" created.`);
     return created;
   };
 
@@ -221,7 +313,14 @@ export default function PrototypeUI() {
                 setTemplates={setTemplates}
                 templatesLoading={templatesLoading}
                 templatesError={templatesError}
+                templateTypes={templateTypes}
+                templateTypesError={templateTypesError}
                 onCreateTemplate={handleCreateTemplate}
+                onUpdateTemplate={handleUpdateTemplate}
+                onDeleteTemplate={handleDeleteTemplate}
+                onCreateProject={handleCreateProject}
+                projectsLoading={projectsLoading}
+                projectsError={projectsError}
                 setNotification={setNotification}
                 globalScope={globalScope}
                 user={user}
@@ -231,6 +330,7 @@ export default function PrototypeUI() {
                 updateAdminUserRoles={updateAdminUserRoles}
                 canCreateTemplateOrProject={access.canCreateTemplateOrProject}
                 isAdmin={access.isAdmin}
+                token={token}
               />
             </motion.div>
           </AnimatePresence>
@@ -272,7 +372,14 @@ function PageRouter({
   setTemplates,
   templatesLoading,
   templatesError,
+  templateTypes,
+  templateTypesError,
   onCreateTemplate,
+  onUpdateTemplate,
+  onDeleteTemplate,
+  onCreateProject,
+  projectsLoading,
+  projectsError,
   setNotification,
   globalScope,
   user,
@@ -282,6 +389,7 @@ function PageRouter({
   updateAdminUserRoles,
   canCreateTemplateOrProject,
   isAdmin,
+  token,
 }) {
   switch (activePage) {
     case PAGES.DASHBOARD:
@@ -295,6 +403,7 @@ function PageRouter({
           configsError={configsError}
           projects={projects}
           templates={templates}
+          templateTypes={templateTypes}
         />
       );
     case PAGES.TEMPLATES:
@@ -305,6 +414,10 @@ function PageRouter({
           loading={templatesLoading}
           error={templatesError}
           onCreateTemplate={onCreateTemplate}
+          onUpdateTemplate={onUpdateTemplate}
+          onDeleteTemplate={onDeleteTemplate}
+          templateTypes={templateTypes}
+          templateTypesError={templateTypesError}
           projects={projects}
           setProjects={setProjects}
           setNotification={setNotification}
@@ -324,6 +437,11 @@ function PageRouter({
           onOpenImpact={onOpenImpact}
           onProposeChange={onProposeChange}
           canCreateProject={canCreateTemplateOrProject}
+          loading={projectsLoading}
+          error={projectsError}
+          onCreateProject={onCreateProject}
+          templateTypes={templateTypes}
+          token={token}
         />
       );
     case PAGES.REQUESTS:

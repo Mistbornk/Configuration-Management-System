@@ -33,4 +33,31 @@ class DatabaseMigrationTest {
                 .contains("CHECK (kind IN ('configuration', 'template'))")
                 .contains("idx_configurations_kind_updated_at");
     }
+
+    @Test
+    void templateTypeMigrationAddsTypesAndTemplateRequirement() throws Exception {
+        ClassPathResource migration = new ClassPathResource("db/migration/V5__add_template_types_and_project_selections.sql");
+        String sql = migration.getContentAsString(StandardCharsets.UTF_8);
+
+        assertThat(sql)
+                .contains("CREATE TABLE template_types")
+                .contains("ADD COLUMN template_type_id uuid REFERENCES template_types(id)")
+                .contains("chk_template_requires_template_type")
+                .contains("INSERT INTO template_types");
+    }
+
+    @Test
+    void projectScopeMigrationSeedsAiAgentFactoriesAndEnvironments() throws Exception {
+        ClassPathResource migration = new ClassPathResource("db/migration/V6__add_project_scope_template_view.sql");
+        String sql = migration.getContentAsString(StandardCharsets.UTF_8);
+
+        assertThat(sql)
+                .contains("ADD COLUMN scope_id uuid REFERENCES scopes(id)")
+                .contains("factory-a")
+                .contains("factory-l")
+                .contains("'development', 'testing', 'staging', 'production'")
+                .contains("'ai-agent', 'AI Agent'")
+                .contains("uq_project_configuration_sources_scope_template")
+                .contains("application-config-ai-prod.json");
+    }
 }

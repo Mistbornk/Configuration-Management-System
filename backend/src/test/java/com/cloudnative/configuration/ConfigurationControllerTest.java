@@ -3,6 +3,7 @@ package com.cloudnative.configuration;
 import com.cloudnative.configuration.dto.ConfigurationCreateRequest;
 import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
 import com.cloudnative.configuration.dto.TemplateCreateRequest;
+import com.cloudnative.configuration.dto.TemplateUpdateRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,6 +26,7 @@ import java.util.UUID;
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -38,6 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ConfigurationControllerTest {
 
     private static final UUID CONFIGURATION_ID = UUID.fromString("5b69bb26-b211-41fb-8f1a-b67d1312ce3a");
+    private static final UUID TEMPLATE_TYPE_ID = UUID.fromString("772d56f8-e28b-4a5a-8c1c-35c6dfc5180a");
 
     @Autowired
     private MockMvc mockMvc;
@@ -206,14 +209,18 @@ class ConfigurationControllerTest {
                                 {
                                   "name": "db-base.yaml",
                                   "format": "yaml",
-                                  "rawContent": "db:\\n  timeout: 30s\\n"
+                                  "rawContent": "db:\\n  timeout: 30s\\n",
+                                  "templateTypeId": "%s"
                                 }
-                                """))
+                                """.formatted(TEMPLATE_TYPE_ID)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(CONFIGURATION_ID.toString()))
                 .andExpect(jsonPath("$.name").value("db-base.yaml"))
                 .andExpect(jsonPath("$.format").value("yaml"))
                 .andExpect(jsonPath("$.kind").value("template"))
+                .andExpect(jsonPath("$.templateType.name").value("DB"))
+                .andExpect(jsonPath("$.keyPaths[0]").value("db.timeout"))
+                .andExpect(jsonPath("$.keyConsistency.consistent").value(true))
                 .andExpect(jsonPath("$.status").value("draft"))
                 .andExpect(jsonPath("$.parsedContent.db.timeout").value("30s"));
     }
@@ -226,9 +233,10 @@ class ConfigurationControllerTest {
                                 {
                                   "name": "db-base.properties",
                                   "format": "properties",
-                                  "rawContent": "db.timeout=30s"
+                                  "rawContent": "db.timeout=30s",
+                                  "templateTypeId": "%s"
                                 }
-                                """))
+                                """.formatted(TEMPLATE_TYPE_ID)))
                 .andExpect(status().isBadRequest());
     }
 
@@ -240,6 +248,7 @@ class ConfigurationControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(CONFIGURATION_ID.toString()))
                 .andExpect(jsonPath("$[0].kind").value("template"))
+                .andExpect(jsonPath("$[0].templateType.name").value("DB"))
                 .andExpect(jsonPath("$[0].name").value("db-base.yaml"));
     }
 
@@ -251,6 +260,7 @@ class ConfigurationControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(CONFIGURATION_ID.toString()))
                 .andExpect(jsonPath("$.kind").value("template"))
+                .andExpect(jsonPath("$.templateType.name").value("DB"))
                 .andExpect(jsonPath("$.parsedContent.db.timeout").value("30s"));
     }
 
@@ -260,11 +270,60 @@ class ConfigurationControllerTest {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    void updatesTemplateFragment() throws Exception {
+        configurationService.templates.add(configurationService.sampleTemplate());
+
+        mockMvc.perform(put("/api/templates/{id}", CONFIGURATION_ID)
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "db-prod.json",
+                                  "format": "json",
+                                  "rawContent": "{\\"db\\":{\\"timeout\\":\\"60s\\"}}",
+                                  "templateTypeId": "%s",
+                                  "status": "active"
+                                }
+                                """.formatted(TEMPLATE_TYPE_ID)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(CONFIGURATION_ID.toString()))
+                .andExpect(jsonPath("$.name").value("db-prod.json"))
+                .andExpect(jsonPath("$.format").value("json"))
+                .andExpect(jsonPath("$.status").value("active"))
+                .andExpect(jsonPath("$.parsedContent.db.timeout").value("60s"));
+    }
+
+    @Test
+    void deletesTemplateFragment() throws Exception {
+        configurationService.templates.add(configurationService.sampleTemplate());
+
+        mockMvc.perform(delete("/api/templates/{id}", CONFIGURATION_ID))
+                .andExpect(status().isNoContent());
+    }
+
     @TestConfiguration
     static class TestConfig {
         @Bean
         TestConfigurationService configurationService() {
             return new TestConfigurationService();
+        }
+
+        @Bean
+        ConfigurationRepository configurationRepository() {
+            return mock(ConfigurationRepository.class);
+        }
+
+        @Bean
+        TemplateKeyPathExtractor templateKeyPathExtractor() {
+            return new TemplateKeyPathExtractor();
+        }
+
+        @Bean
+        TemplateMetadataService templateMetadataService(
+                ConfigurationRepository configurationRepository,
+                TemplateKeyPathExtractor templateKeyPathExtractor
+        ) {
+            return new TemplateMetadataService(configurationRepository, templateKeyPathExtractor);
         }
     }
 
@@ -319,6 +378,7 @@ class ConfigurationControllerTest {
                     request.rawContent(),
                     parse(request.format(), request.rawContent()),
                     ConfigurationKind.template,
+                    sampleTemplateType(),
                     ConfigurationStatus.draft,
                     request.createdBy()
             );
@@ -338,6 +398,26 @@ class ConfigurationControllerTest {
                     .filter(configuration -> id.equals(configuration.getId()))
                     .findFirst()
                     .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Template not found"));
+        }
+
+        @Override
+        public Configuration updateTemplate(UUID id, TemplateUpdateRequest request) {
+            Configuration template = findTemplateById(id);
+            template.updateTemplate(
+                    request.name(),
+                    request.format(),
+                    request.rawContent(),
+                    parse(request.format(), request.rawContent()),
+                    sampleTemplateType(),
+                    request.status()
+            );
+            return template;
+        }
+
+        @Override
+        public void deleteTemplate(UUID id) {
+            Configuration template = findTemplateById(id);
+            templates.remove(template);
         }
 
         @Override
@@ -382,11 +462,19 @@ class ConfigurationControllerTest {
                     objectMapper.createObjectNode()
                             .set("db", objectMapper.createObjectNode().put("timeout", "30s")),
                     ConfigurationKind.template,
+                    sampleTemplateType(),
                     ConfigurationStatus.draft,
                     null
             );
             setGeneratedFields(configuration);
             return configuration;
+        }
+
+        private TemplateType sampleTemplateType() {
+            TemplateType templateType = new TemplateType("db", "DB", "Database configuration");
+            ReflectionTestUtils.setField(templateType, "id", TEMPLATE_TYPE_ID);
+            ReflectionTestUtils.setField(templateType, "createdAt", LocalDateTime.of(2026, 4, 28, 23, 30));
+            return templateType;
         }
 
         private JsonNode sampleParsedContent() {

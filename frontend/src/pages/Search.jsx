@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Database,
   FileClock,
@@ -17,6 +18,7 @@ import { auditSessions } from '../data/audits.js';
 import { changeRequestRows } from '../data/changeRequests.js';
 import { templateRows } from '../data/templates.js';
 import { badgeVariant } from '../lib/badgeVariant.js';
+import { formatConfigContent, formatParsedContent } from '../lib/formatConfigContent.js';
 
 const SEARCH_MODES = {
   GLOBAL: 'global',
@@ -40,10 +42,12 @@ export function Search({
   configsError = null,
   projects = [],
   templates = templateRows,
+  templateTypes = [],
 }) {
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState(SEARCH_MODES.GLOBAL);
   const [typeFilter, setTypeFilter] = useState('All');
+  const [templateTypeFilter, setTemplateTypeFilter] = useState('all');
   const [searchScope, setSearchScope] = useState(() => scope ?? getDefaultScope(projects));
   const [selectedFile, setSelectedFile] = useState(null);
   const [diffSelections, setDiffSelections] = useState([]);
@@ -52,36 +56,56 @@ export function Search({
     () => buildSearchRecords({ configs, projects, templates }),
     [configs, projects, templates],
   );
+  const templateTypeOptions = useMemo(
+    () => buildTemplateTypeOptions(templateTypes, templates),
+    [templateTypes, templates],
+  );
   const trimmedQuery = query.trim().toLowerCase();
   const activeProject = projects.find((project) => project.name === searchScope?.project) ?? projects[0];
 
   const filteredRecords = useMemo(() => {
     return records.filter((record) => {
       const matchesType = typeFilter === 'All' || record.type === typeFilter;
+      const matchesTemplateType =
+        templateTypeFilter === 'all'
+          || (record.type === 'Templates' && record.templateTypeId === templateTypeFilter);
       const matchesQuery =
         trimmedQuery.length === 0 || record.searchText.includes(trimmedQuery);
       const matchesScope = mode === SEARCH_MODES.GLOBAL || isInScope(record, searchScope);
 
-      return matchesType && matchesQuery && matchesScope;
+      return matchesType && matchesTemplateType && matchesQuery && matchesScope;
     });
-  }, [mode, records, searchScope, trimmedQuery, typeFilter]);
+  }, [mode, records, searchScope, templateTypeFilter, trimmedQuery, typeFilter]);
 
   const resultLabel = filteredRecords.length === 1 ? 'result' : 'results';
   const [leftConfig, rightConfig] = diffSelections;
 
   const toggleDiffSelection = (record) => {
-    if (record.type !== 'Configurations') return;
+    if (record.type !== 'Configurations' && record.type !== 'Templates') return;
 
     setDiffSelections((current) => {
       if (current.some((item) => item.id === record.id)) {
         return current.filter((item) => item.id !== record.id);
       }
 
-      if (current.length >= 2) {
-        return [current[1], record];
+      if (record.type === 'Templates') {
+        const sameTypeSelections = current.filter(
+          (item) => item.type === 'Templates' && item.templateTypeId === record.templateTypeId,
+        );
+
+        if (sameTypeSelections.length >= 2) {
+          return [sameTypeSelections[1], record];
+        }
+
+        return [...sameTypeSelections, record];
       }
 
-      return [...current, record];
+      const configSelections = current.filter((item) => item.type === 'Configurations');
+      if (configSelections.length >= 2) {
+        return [configSelections[1], record];
+      }
+
+      return [...configSelections, record];
     });
   };
 
@@ -94,6 +118,57 @@ export function Search({
 
       <Card className="p-4">
         <div className="flex flex-col gap-4">
+          <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
+            <div className="flex gap-2 flex-wrap">
+              {TYPE_FILTERS.map((type) => (
+                <button
+                  key={type}
+                  onClick={() => {
+                    setTypeFilter(type);
+                    if (type !== 'Templates') {
+                      setTemplateTypeFilter('all');
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                    typeFilter === type
+                      ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {type}
+                </button>
+              ))}
+            </div>
+
+            <label className="min-w-[240px]">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5 mb-1.5">
+                <Layers size={11} />
+                Template type
+              </span>
+              <select
+                value={templateTypeFilter}
+                onChange={(event) => {
+                  const nextType = event.target.value;
+                  setTemplateTypeFilter(nextType);
+                  if (nextType !== 'all') {
+                    setTypeFilter('Templates');
+                    setDiffSelections((current) =>
+                      current.filter((item) => item.type === 'Templates' && item.templateTypeId === nextType),
+                    );
+                  }
+                }}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              >
+                <option value="all">All template types</option>
+                {templateTypeOptions.map((type) => (
+                  <option key={type.id} value={type.id}>
+                    {type.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
           <div className="relative">
             <SearchIcon className="absolute left-4 top-3.5 text-slate-400" size={18} />
             <input
@@ -156,21 +231,6 @@ export function Search({
             </div>
           ) : null}
 
-          <div className="flex gap-2 flex-wrap">
-            {TYPE_FILTERS.map((type) => (
-              <button
-                key={type}
-                onClick={() => setTypeFilter(type)}
-                className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
-                  typeFilter === type
-                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {type}
-              </button>
-            ))}
-          </div>
         </div>
       </Card>
 
@@ -200,10 +260,8 @@ export function Search({
       ) : null}
 
       <ConfigDiffWorkbench
-        selectedFile={selectedFile}
         left={leftConfig}
         right={rightConfig}
-        onCloseFile={() => setSelectedFile(null)}
         onClear={() => setDiffSelections([])}
         onRemove={(record) => {
           setDiffSelections((current) => current.filter((item) => item.id !== record.id));
@@ -230,6 +288,12 @@ export function Search({
           <p className="text-xs text-slate-400 mt-1">Try global mode or remove a type filter.</p>
         </Card>
       ) : null}
+
+      <AnimatePresence>
+        {selectedFile ? (
+          <SelectedFileViewer record={selectedFile} onClose={() => setSelectedFile(null)} />
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }
@@ -285,7 +349,7 @@ function SearchResultCard({ record, selected, diffRole, onViewFile, onToggleDiff
   const meta = TYPE_META[record.type] ?? TYPE_META.Configurations;
   const Icon = meta.icon;
   const canOpen = record.type === 'Configurations' || record.type === 'Templates';
-  const canDiff = record.type === 'Configurations';
+  const canDiff = record.type === 'Configurations' || record.type === 'Templates';
 
   return (
     <Card
@@ -305,6 +369,7 @@ function SearchResultCard({ record, selected, diffRole, onViewFile, onToggleDiff
           <h3 className="mt-2 text-sm font-bold text-slate-900 truncate">{record.title}</h3>
           <p className="mt-1 text-sm text-slate-600 line-clamp-2">{record.description}</p>
           <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-slate-500">
+            {record.templateType?.name ? <ScopeToken icon={Layers} value={record.templateType.name} /> : null}
             {record.format ? <ScopeToken icon={FileSearch} value={String(record.format).toUpperCase()} /> : null}
             {record.keysCount != null ? <ScopeToken icon={Layers} value={`${record.keysCount} keys`} /> : null}
             {record.project ? <ScopeToken icon={FolderTree} value={record.project} /> : null}
@@ -345,35 +410,43 @@ function SearchResultCard({ record, selected, diffRole, onViewFile, onToggleDiff
   );
 }
 
-function ConfigDiffWorkbench({ selectedFile, left, right, onCloseFile, onClear, onRemove }) {
-  if (!selectedFile && !left && !right) {
+function ConfigDiffWorkbench({ left, right, onClear, onRemove }) {
+  if (!left && !right) {
     return (
       <Card className="p-4 border-dashed bg-slate-50/60">
         <div className="flex flex-col md:flex-row md:items-center gap-3 text-sm text-slate-500">
           <PanelRightOpen size={17} className="text-slate-400" />
-          <span>Select a configuration or template to view its details, or select two configurations to compare them.</span>
+          <span>Select a configuration or template to view its details, or select two configurations or same-type templates to compare them.</span>
         </div>
       </Card>
     );
   }
 
-  const rows = left && right ? buildSideBySideDiff(left.diffContent, right.diffContent) : [];
+  const diffKind = left?.type === 'Templates' && right?.type === 'Templates' ? 'template' : 'configuration';
+  const rows = left && right
+    ? diffKind === 'template'
+      ? buildTemplateValueDiff(left, right)
+      : buildSideBySideDiff(left.diffContent, right.diffContent)
+    : [];
+  const title = diffKind === 'template' ? 'Template Value Diff' : 'Configuration Diff';
+  const description = diffKind === 'template'
+    ? 'Compare two templates under the same type by key path and highlight value differences.'
+    : 'Select two backend configurations from the search results to compare raw content.';
+  const emptyMessage = left?.type === 'Templates' || right?.type === 'Templates'
+    ? 'Pick two templates from the same type to render the value diff.'
+    : 'Pick two configurations to render the side-by-side diff.';
 
   return (
     <div className="space-y-4">
-      {selectedFile ? (
-        <SelectedFileViewer record={selectedFile} onClose={onCloseFile} />
-      ) : null}
-
       <Card className="overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-100 bg-slate-50 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
               <GitCompare size={16} className="text-indigo-500" />
-              <h3 className="text-sm font-bold text-slate-900">Configuration Diff</h3>
+              <h3 className="text-sm font-bold text-slate-900">{title}</h3>
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              Select two backend configurations from the search results to compare raw content.
+              {description}
             </p>
           </div>
           <button
@@ -396,7 +469,7 @@ function ConfigDiffWorkbench({ selectedFile, left, right, onCloseFile, onClear, 
           </div>
         ) : (
           <div className="p-8 text-center text-sm text-slate-500">
-            Pick two configurations to render the side-by-side diff.
+            {emptyMessage}
           </div>
         )}
       </Card>
@@ -406,61 +479,80 @@ function ConfigDiffWorkbench({ selectedFile, left, right, onCloseFile, onClear, 
 
 function SelectedFileViewer({ record, onClose }) {
   return (
-    <Card className="overflow-hidden">
-      <div className="px-4 py-3 border-b border-slate-100 bg-slate-50 flex items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <PanelRightOpen size={16} className="text-slate-500" />
-            <h3 className="text-sm font-bold text-slate-900">Selected {record.type === 'Templates' ? 'Template' : 'Configuration'}</h3>
+    <motion.div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/35 backdrop-blur-[2px]"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      onClick={onClose}
+    >
+      <motion.div
+        initial={{ opacity: 0, scale: 0.96, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.96, y: 12 }}
+        transition={{ duration: 0.18 }}
+        onClick={(event) => event.stopPropagation()}
+        className="w-full max-w-5xl max-h-[86vh] overflow-hidden rounded-xl bg-white shadow-2xl border border-slate-200 flex flex-col"
+      >
+        <div className="px-5 py-4 border-b border-slate-100 bg-slate-50 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <PanelRightOpen size={16} className="text-slate-500" />
+              <h3 className="text-sm font-bold text-slate-900">Selected {record.type === 'Templates' ? 'Template' : 'Configuration'}</h3>
+            </div>
+            <p className="text-xs text-slate-500 mt-1 truncate">
+              {record.title}
+            </p>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            {record.title}
-          </p>
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            title="Close selected file"
+          >
+            <X size={16} />
+          </button>
         </div>
-        <button
-          onClick={onClose}
-          className="p-1.5 rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-          title="Close selected file"
-        >
-          <X size={15} />
-        </button>
-      </div>
-      <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr]">
-        <div className="p-4 border-b lg:border-b-0 lg:border-r border-slate-100 bg-white text-sm">
-          <MetadataLine label="Type" value={record.type} />
-          <MetadataLine label="Status" value={record.status} />
-          <MetadataLine label="Format" value={record.format} />
-          <MetadataLine label="Version" value={record.version ? `v${record.version}` : null} />
-          {record.keysCount != null ? <MetadataLine label="Detected Keys" value={record.keysCount} /> : null}
-          <MetadataLine label="Updated" value={record.updatedAt} />
-          <MetadataLine label="Project" value={record.project} />
-          <MetadataLine label="Site" value={record.site} />
-          <MetadataLine label="Environment" value={record.env} />
-        </div>
-        <div className="grid grid-cols-1 xl:grid-cols-2">
-          <CodePanel title="Raw content" content={record.diffContent} dark />
-          <CodePanel title="Parsed content" content={JSON.stringify(record.parsedContent ?? {}, null, 2)} />
-        </div>
-      </div>
-      {record.keys?.length ? (
-        <div className="px-4 py-4 border-t border-slate-100 bg-white">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-3">
-            Detected template keys
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {record.keys.map((item) => (
-              <span
-                key={item.key}
-                className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs"
-              >
-                <span className="font-mono font-semibold text-slate-700">{item.key}</span>
-                <span className="text-slate-400">{item.defaultValue}</span>
-              </span>
-            ))}
+
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr]">
+            <div className="p-4 border-b lg:border-b-0 lg:border-r border-slate-100 bg-white text-sm">
+              <MetadataLine label="Type" value={record.type} />
+              {record.templateType?.name ? <MetadataLine label="Template Type" value={record.templateType.name} /> : null}
+              <MetadataLine label="Status" value={record.status} />
+              <MetadataLine label="Format" value={record.format} />
+              <MetadataLine label="Version" value={record.version ? `v${record.version}` : null} />
+              {record.keysCount != null ? <MetadataLine label="Detected Keys" value={record.keysCount} /> : null}
+              <MetadataLine label="Updated" value={record.updatedAt} />
+              <MetadataLine label="Project" value={record.project} />
+              <MetadataLine label="Site" value={record.site} />
+              <MetadataLine label="Environment" value={record.env} />
+            </div>
+            <div className="grid grid-cols-1 xl:grid-cols-2">
+              <CodePanel title="Raw content" content={record.diffContent} dark />
+              <CodePanel title="Parsed content" content={formatParsedContent(record.parsedContent)} />
+            </div>
           </div>
+          {record.keys?.length ? (
+            <div className="px-4 py-4 border-t border-slate-100 bg-white">
+              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-3">
+                Detected template keys
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {record.keys.map((item) => (
+                  <span
+                    key={item.key}
+                    className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs"
+                  >
+                    <span className="font-mono font-semibold text-slate-700">{item.key}</span>
+                    <span className="text-slate-400">{item.defaultValue}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </div>
-      ) : null}
-    </Card>
+      </motion.div>
+    </motion.div>
   );
 }
 
@@ -511,7 +603,7 @@ function DiffSelectionHeader({ label, record, onRemove }) {
           <div className="min-w-0">
             <p className="font-mono text-sm font-bold text-slate-900 truncate">{record.title}</p>
             <p className="text-xs text-slate-500 truncate">
-              {[record.format, record.status, record.updatedAt].filter(Boolean).join(' / ')}
+              {[record.templateType?.name, record.format, record.status, record.updatedAt].filter(Boolean).join(' / ')}
             </p>
           </div>
           <button
@@ -523,26 +615,31 @@ function DiffSelectionHeader({ label, record, onRemove }) {
           </button>
         </div>
       ) : (
-        <p className="text-sm text-slate-400">No configuration selected</p>
+        <p className="text-sm text-slate-400">No file selected</p>
       )}
     </div>
   );
 }
 
 function DiffPane({ side, rows }) {
+  const hasKeyColumn = rows.some((row) => row.left.key || row.right.key);
+  const gridClass = hasKeyColumn ? 'grid-cols-[minmax(140px,220px)_1fr]' : 'grid-cols-[56px_1fr]';
+
   return (
     <div className={side === 'left' ? 'border-r border-slate-100' : ''}>
       {rows.map((row, index) => {
         const line = side === 'left' ? row.left : row.right;
         return (
           <div
-            key={`${side}-${index}-${line.number}`}
-            className={`grid grid-cols-[56px_1fr] min-h-8 border-b border-slate-100 ${diffToneClass(line.tone)}`}
+            key={`${side}-${index}-${line.key ?? line.number}`}
+            className={`grid ${gridClass} min-h-8 border-b border-slate-100 ${diffToneClass(line.tone)}`}
           >
-            <div className="px-3 py-2 text-right text-slate-400 bg-white/40 border-r border-slate-100 select-none">
-              {line.number ?? ''}
+            <div className={`px-3 py-2 text-slate-400 bg-white/40 border-r border-slate-100 select-none ${
+              hasKeyColumn ? 'text-left font-sans text-[11px] break-words' : 'text-right'
+            }`}>
+              {line.key ?? line.number ?? ''}
             </div>
-            <pre className="px-3 py-2 whitespace-pre-wrap break-words text-slate-700">{line.text}</pre>
+            <pre className={`px-3 py-2 whitespace-pre-wrap break-words ${line.tone === 'same' ? 'text-emerald-900' : 'text-rose-900 font-bold'}`}>{line.text}</pre>
           </div>
         );
       })}
@@ -563,7 +660,7 @@ function buildSearchRecords({ configs, projects, templates }) {
     project: inferBackendProject(config),
     site: 'Global',
     env: inferBackendEnv(config),
-    diffContent: config.rawContent ?? JSON.stringify(config.parsedContent ?? {}, null, 2),
+    diffContent: formatConfigContent(config.format, config.rawContent, config.parsedContent),
     rawContent: config.rawContent,
     parsedContent: config.parsedContent,
   }));
@@ -572,17 +669,19 @@ function buildSearchRecords({ configs, projects, templates }) {
     id: `template-${template.id}`,
     type: 'Templates',
     title: template.name,
-    description: `${String(template.format ?? '').toUpperCase()} SSOT fragment with ${template.keysCount ?? 0} detected keys. Updated ${formatDateTime(template.updatedAt)}.`,
+    description: `${template.templateType?.name ?? 'Template'} value variant with ${template.keysCount ?? 0} detected keys. Updated ${formatDateTime(template.updatedAt)}.`,
     status: template.status,
     format: template.format,
     version: template.version,
     updatedAt: formatDateTime(template.updatedAt),
+    templateType: template.templateType,
+    templateTypeId: getTemplateTypeKey(template.templateType),
     keysCount: template.keysCount ?? 0,
     keys: template.keys ?? [],
     project: null,
     site: null,
     env: null,
-    diffContent: template.rawContent ?? JSON.stringify(template.parsedContent ?? {}, null, 2),
+    diffContent: formatConfigContent(template.format, template.rawContent, template.parsedContent),
     rawContent: template.rawContent,
     parsedContent: template.parsedContent,
   }));
@@ -643,6 +742,8 @@ function buildSearchRecords({ configs, projects, templates }) {
       record.site,
       record.env,
       record.format,
+      record.templateType?.name,
+      record.templateType?.code,
       record.rawContent,
       JSON.stringify(record.parsedContent ?? {}),
     ]
@@ -652,6 +753,28 @@ function buildSearchRecords({ configs, projects, templates }) {
   }));
 }
 
+function buildTemplateTypeOptions(templateTypes, templates) {
+  const byId = new Map();
+
+  [...templateTypes, ...templates.map((template) => template.templateType)]
+    .filter(Boolean)
+    .forEach((type) => {
+      const id = getTemplateTypeKey(type);
+      if (!id || byId.has(id)) return;
+      byId.set(id, {
+        id,
+        name: type.name ?? type.code ?? 'Untitled type',
+      });
+    });
+
+  return Array.from(byId.values()).sort((left, right) => left.name.localeCompare(right.name));
+}
+
+function getTemplateTypeKey(type) {
+  const key = type?.id ?? type?.code ?? type?.name;
+  return key == null ? null : String(key);
+}
+
 function getDiffRole(record, selections) {
   const index = selections.findIndex((item) => item.id === record.id);
   if (index === 0) return 'Left';
@@ -659,9 +782,74 @@ function getDiffRole(record, selections) {
   return null;
 }
 
+function buildTemplateValueDiff(leftRecord, rightRecord) {
+  const leftValues = flattenParsedValues(leftRecord.parsedContent);
+  const rightValues = flattenParsedValues(rightRecord.parsedContent);
+  const keys = Array.from(new Set([...leftValues.keys(), ...rightValues.keys()])).sort();
+
+  return keys.map((key) => {
+    const hasLeft = leftValues.has(key);
+    const hasRight = rightValues.has(key);
+    const leftText = hasLeft ? leftValues.get(key) : '';
+    const rightText = hasRight ? rightValues.get(key) : '';
+    const same = hasLeft && hasRight && leftText === rightText;
+
+    return {
+      left: {
+        key,
+        text: leftText,
+        tone: same ? 'same' : hasRight ? 'changed' : 'removed',
+      },
+      right: {
+        key,
+        text: rightText,
+        tone: same ? 'same' : hasLeft ? 'changed' : 'added',
+      },
+    };
+  });
+}
+
+function flattenParsedValues(value, path = [], output = new Map()) {
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      output.set(formatKeyPath(path), '[]');
+      return output;
+    }
+
+    value.forEach((item, index) => flattenParsedValues(item, [...path, `[${index}]`], output));
+    return output;
+  }
+
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value);
+    if (entries.length === 0) {
+      output.set(formatKeyPath(path), '{}');
+      return output;
+    }
+
+    entries.forEach(([key, child]) => flattenParsedValues(child, [...path, key], output));
+    return output;
+  }
+
+  output.set(formatKeyPath(path), stringifyDiffValue(value));
+  return output;
+}
+
+function formatKeyPath(path) {
+  if (path.length === 0) return '(root)';
+  return path.join('.').replaceAll('.[', '[');
+}
+
+function stringifyDiffValue(value) {
+  if (value === null) return 'null';
+  if (value === undefined) return '';
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value);
+}
+
 function buildSideBySideDiff(leftContent, rightContent) {
-  const leftLines = leftContent.split('\n');
-  const rightLines = rightContent.split('\n');
+  const leftLines = String(leftContent ?? '').split('\n');
+  const rightLines = String(rightContent ?? '').split('\n');
   const maxLength = Math.max(leftLines.length, rightLines.length);
 
   return Array.from({ length: maxLength }, (_, index) => {
@@ -687,9 +875,8 @@ function buildSideBySideDiff(leftContent, rightContent) {
 }
 
 function diffToneClass(tone) {
-  if (tone === 'removed') return 'bg-rose-50';
-  if (tone === 'added') return 'bg-emerald-50';
-  if (tone === 'changed') return 'bg-amber-50/70';
+  if (tone === 'same') return 'bg-emerald-50';
+  if (tone === 'removed' || tone === 'added' || tone === 'changed') return 'bg-rose-50';
   return 'bg-white';
 }
 

@@ -23,6 +23,30 @@ PUT  /api/configurations/{id}
 DELETE /api/configurations/{id}
 ```
 
+Template API:
+
+```text
+GET    /api/template-types
+POST   /api/template-types
+GET    /api/templates
+POST   /api/templates
+GET    /api/templates/{id}
+PUT    /api/templates/{id}
+DELETE /api/templates/{id}
+```
+
+Project API:
+
+```text
+GET /api/projects
+POST /api/projects
+GET /api/projects/{id}
+PUT /api/projects/{id}/templates
+GET /api/projects/{projectId}/scopes/{scopeId}/config
+```
+
+`GET /api/projects/{projectId}/scopes/{scopeId}/config` returns the selected Project scope as template sections. Each section includes template type, template name, format, status, raw content, parsed content, key paths, and priority.
+
 主要程式在：
 
 ```text
