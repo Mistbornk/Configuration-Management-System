@@ -8,8 +8,10 @@ import java.util.UUID;
 
 public record ProjectScopeResponse(
         UUID id,
+        UUID siteId,
         String siteCode,
         String siteName,
+        UUID environmentId,
         String environmentCode,
         String environmentName,
         int templateCount
@@ -20,8 +22,10 @@ public record ProjectScopeResponse(
 
         return new ProjectScopeResponse(
                 scope.getId(),
+                site == null ? null : site.getId(),
                 site == null ? null : site.getSiteCode(),
                 site == null ? "Global" : site.getSiteName(),
+                environment == null ? null : environment.getId(),
                 environment == null ? null : environment.getEnvCode(),
                 environment == null ? "Default" : environment.getEnvName(),
                 templateCount

@@ -8,16 +8,19 @@ import com.cloudnative.configuration.ConfigurationStatus;
 import com.cloudnative.configuration.TemplateKeyPathExtractor;
 import com.cloudnative.configuration.TemplateType;
 import com.cloudnative.configuration.TemplateTypeRepository;
+import com.cloudnative.identity.role.EnvironmentRepository;
 import com.cloudnative.identity.role.Project;
 import com.cloudnative.identity.role.ProjectRepository;
 import com.cloudnative.identity.role.Scope;
 import com.cloudnative.identity.role.ScopeRepository;
+import com.cloudnative.identity.role.SiteRepository;
 import com.cloudnative.project.dto.ProjectCreateRequest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -56,6 +59,15 @@ class ProjectCompositionServiceTest {
 
     @Mock
     private ScopeRepository scopeRepository;
+
+    @Mock
+    private SiteRepository siteRepository;
+
+    @Mock
+    private EnvironmentRepository environmentRepository;
+
+    @Mock
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void createsProjectWithOneTemplatePerType() {
@@ -119,7 +131,10 @@ class ProjectCompositionServiceTest {
                 templateTypeRepository,
                 sourceRepository,
                 scopeRepository,
-                new TemplateKeyPathExtractor()
+                siteRepository,
+                environmentRepository,
+                new TemplateKeyPathExtractor(),
+                jdbcTemplate
         );
     }
 
