@@ -38,6 +38,64 @@ export async function updateProjectTemplates(projectId, templateSelections, toke
   return normalizeProject(project);
 }
 
+export async function updateProject(projectId, { projectCode, projectName }, token) {
+  const project = await httpRequest(`/api/projects/${projectId}`, {
+    method: 'PATCH',
+    token,
+    headers: {
+      Accept: 'application/json',
+    },
+    body: { projectCode, projectName },
+  });
+
+  return normalizeProject(project);
+}
+
+export async function cloneProject(sourceProjectId, { projectCode, projectName, sourceScopeId, templateSelections }, token) {
+  const project = await httpRequest(`/api/projects/${sourceProjectId}/clone`, {
+    method: 'POST',
+    token,
+    headers: {
+      Accept: 'application/json',
+    },
+    body: { projectCode, projectName, sourceScopeId, templateSelections },
+  });
+
+  return normalizeProject(project);
+}
+
+export async function deleteProject(projectId, token) {
+  await httpRequest(`/api/projects/${projectId}`, {
+    method: 'DELETE',
+    token,
+  });
+}
+
+export async function addProjectScope(projectId, { siteId, environmentId }, token) {
+  const project = await httpRequest(`/api/projects/${projectId}/scopes`, {
+    method: 'POST',
+    token,
+    headers: {
+      Accept: 'application/json',
+    },
+    body: { siteId, environmentId },
+  });
+
+  return normalizeProject(project);
+}
+
+export async function removeProjectScope(projectId, scopeId, token) {
+  const project = await httpRequest(`/api/projects/${projectId}/scopes/${scopeId}`, {
+    method: 'DELETE',
+    token,
+    headers: {
+      Accept: 'application/json',
+    },
+  });
+
+  return normalizeProject(project);
+}
+
 export async function fetchProjectScopeConfig(projectId, scopeId, token) {
   const config = await httpRequest(`/api/projects/${projectId}/scopes/${scopeId}/config`, {
     method: 'GET',

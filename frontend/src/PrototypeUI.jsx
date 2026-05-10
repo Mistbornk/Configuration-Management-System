@@ -12,7 +12,17 @@ import {
   fetchTemplates,
   updateTemplate,
 } from './api/templates.js';
-import { createProject, fetchProjects } from './api/projects.js';
+import {
+  addProjectScope,
+  cloneProject,
+  createProject,
+  deleteProject,
+  fetchProjects,
+  removeProjectScope,
+  updateProject,
+  updateProjectTemplates,
+} from './api/projects.js';
+import { fetchEnvironments, fetchSites } from './api/scopeReferences.js';
 import { projectRows } from './data/projects.js';
 import { templateRows } from './data/templates.js';
 import { PAGES, navGroups } from './data/navigation.js';
@@ -72,6 +82,8 @@ export default function PrototypeUI() {
   const [projectsError, setProjectsError] = useState(null);
   const [projects, setProjects] = useState(projectRows);
   const [templates, setTemplates] = useState(templateRows);
+  const [sites, setSites] = useState([]);
+  const [environments, setEnvironments] = useState([]);
   const [impactKey, setImpactKey] = useState(null);
   const [impactMode, setImpactMode] = useState('view');
   const [globalScope, setGlobalScope] = useState(() => {
@@ -204,6 +216,26 @@ export default function PrototypeUI() {
     };
   }, [token]);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    Promise.all([fetchSites(token), fetchEnvironments(token)])
+      .then(([siteList, envList]) => {
+        if (cancelled) return;
+        setSites(siteList);
+        setEnvironments(envList);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSites([]);
+        setEnvironments([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
   const handleCreateTemplate = async (payload) => {
     const created = await createTemplate(payload, token);
     setTemplates((current) => [created, ...current]);
@@ -231,6 +263,54 @@ export default function PrototypeUI() {
     setProjects((current) => [created, ...current]);
     setNotification(`Project "${created.name}" created.`);
     return created;
+  };
+
+  const handleCloneProject = async (sourceProjectId, payload) => {
+    const created = await cloneProject(sourceProjectId, payload, token);
+    setProjects((current) => [created, ...current]);
+    setNotification(`Project "${created.name}" cloned with ${created.scopes.length} scope${created.scopes.length === 1 ? '' : 's'}.`);
+    return created;
+  };
+
+  const replaceProject = (updated) => {
+    setProjects((current) => current.map((project) => (
+      project.id === updated.id ? updated : project
+    )));
+  };
+
+  const handleUpdateProject = async (projectId, payload) => {
+    const updated = await updateProject(projectId, payload, token);
+    replaceProject(updated);
+    setNotification(`Project "${updated.name}" updated.`);
+    return updated;
+  };
+
+  const handleDeleteProject = async (projectId) => {
+    const target = projects.find((project) => project.id === projectId);
+    await deleteProject(projectId, token);
+    setProjects((current) => current.filter((project) => project.id !== projectId));
+    setNotification(target ? `Project "${target.name}" deleted.` : 'Project deleted.');
+  };
+
+  const handleUpdateProjectTemplates = async (projectId, templateSelections) => {
+    const updated = await updateProjectTemplates(projectId, templateSelections, token);
+    replaceProject(updated);
+    setNotification(`Templates updated for "${updated.name}".`);
+    return updated;
+  };
+
+  const handleAddProjectScope = async (projectId, payload) => {
+    const updated = await addProjectScope(projectId, payload, token);
+    replaceProject(updated);
+    setNotification(`Scope added to "${updated.name}".`);
+    return updated;
+  };
+
+  const handleRemoveProjectScope = async (projectId, scopeId) => {
+    const updated = await removeProjectScope(projectId, scopeId, token);
+    replaceProject(updated);
+    setNotification(`Scope removed from "${updated.name}".`);
+    return updated;
   };
 
   const handleApprove = () => {
@@ -319,6 +399,14 @@ export default function PrototypeUI() {
                 onUpdateTemplate={handleUpdateTemplate}
                 onDeleteTemplate={handleDeleteTemplate}
                 onCreateProject={handleCreateProject}
+                onCloneProject={handleCloneProject}
+                onUpdateProject={handleUpdateProject}
+                onDeleteProject={handleDeleteProject}
+                onUpdateProjectTemplates={handleUpdateProjectTemplates}
+                onAddProjectScope={handleAddProjectScope}
+                onRemoveProjectScope={handleRemoveProjectScope}
+                sites={sites}
+                environments={environments}
                 projectsLoading={projectsLoading}
                 projectsError={projectsError}
                 setNotification={setNotification}
@@ -378,6 +466,14 @@ function PageRouter({
   onUpdateTemplate,
   onDeleteTemplate,
   onCreateProject,
+  onCloneProject,
+  onUpdateProject,
+  onDeleteProject,
+  onUpdateProjectTemplates,
+  onAddProjectScope,
+  onRemoveProjectScope,
+  sites,
+  environments,
   projectsLoading,
   projectsError,
   setNotification,
@@ -440,6 +536,14 @@ function PageRouter({
           loading={projectsLoading}
           error={projectsError}
           onCreateProject={onCreateProject}
+          onCloneProject={onCloneProject}
+          onUpdateProject={onUpdateProject}
+          onDeleteProject={onDeleteProject}
+          onUpdateProjectTemplates={onUpdateProjectTemplates}
+          onAddProjectScope={onAddProjectScope}
+          onRemoveProjectScope={onRemoveProjectScope}
+          sites={sites}
+          environments={environments}
           templateTypes={templateTypes}
           token={token}
         />

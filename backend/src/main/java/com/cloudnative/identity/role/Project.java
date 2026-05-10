@@ -51,4 +51,13 @@ public class Project {
     public LocalDateTime getCreatedAt() {
         return createdAt;
     }
+
+    public void rename(String projectCode, String projectName) {
+        if (projectCode != null) {
+            this.projectCode = projectCode;
+        }
+        if (projectName != null) {
+            this.projectName = projectName;
+        }
+    }
 }
