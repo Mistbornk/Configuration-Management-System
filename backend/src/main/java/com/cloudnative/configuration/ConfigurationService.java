@@ -21,7 +21,7 @@ public interface ConfigurationService {
 
     Configuration findTemplateById(UUID id);
 
-    Configuration updateTemplate(UUID id, TemplateUpdateRequest request);
+    Configuration updateTemplate(UUID id, TemplateUpdateRequest request, UUID actorId);
 
     void deleteTemplate(UUID id);
 

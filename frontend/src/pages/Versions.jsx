@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -17,7 +17,12 @@ import {
   X,
 } from 'lucide-react';
 import { Badge, Card, SectionHeader } from '../components/ui/index.js';
-import { auditSessions, activitySummary, findSessionById } from '../data/audits.js';
+import {
+  activitySummary,
+  fetchSessionDetail,
+  fetchSessions,
+  restoreSession,
+} from '../api/versions.js';
 import { PAGES } from '../data/navigation.js';
 
 const TYPE_META = {
@@ -59,35 +64,137 @@ const TYPE_FILTERS = [
   { id: 'system', label: 'Automated' },
 ];
 
-export function Versions({ onNavigate }) {
+export function Versions({ onNavigate, token, setNotification, onRollbackComplete }) {
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
-  const [selectedId, setSelectedId] = useState(auditSessions[0].id);
+  const [sessions, setSessions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
+  const [selectedDetail, setSelectedDetail] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(true);
+  const [restorePending, setRestorePending] = useState(null);
 
-  const summary = useMemo(() => activitySummary(auditSessions, 24), []);
+  const loadSessions = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const items = await fetchSessions(token);
+      setSessions(items);
+      setSelectedId((current) =>
+        current && items.some((s) => s.id === current) ? current : items[0]?.id ?? null,
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
 
-  const sessions = useMemo(() => {
+  useEffect(() => {
+    loadSessions();
+  }, [loadSessions]);
+
+  useEffect(() => {
+    if (!selectedId) {
+      setSelectedDetail(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+    setDetailLoading(true);
+    fetchSessionDetail(selectedId, token)
+      .then((detail) => {
+        if (!cancelled) setSelectedDetail(detail);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setSelectedDetail(null);
+          setNotification?.(`Failed to load change details: ${err.message}`);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId, token, setNotification]);
+
+  const summary = useMemo(() => activitySummary(sessions, 24), [sessions]);
+
+  const filteredSessions = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return auditSessions.filter((s) => {
+    return sessions.filter((s) => {
       if (typeFilter !== 'all' && s.type !== typeFilter) return false;
       if (!q) return true;
-      const hay = [
-        s.title,
-        s.summary,
-        s.actor.name,
-        s.crId ?? '',
-        ...s.changes.map(
-          (c) => `${c.key} ${c.project} ${c.site ?? ''} ${c.env ?? ''} ${c.before} ${c.after}`,
-        ),
-      ]
+      const hay = [s.title, s.actor.name, s.crId ?? '', ...(s.scopeLabels ?? [])]
         .join(' ')
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [query, typeFilter]);
+  }, [query, typeFilter, sessions]);
 
-  const selected = findSessionById(selectedId) ?? sessions[0] ?? auditSessions[0];
+  const handleRestore = useCallback(
+    async (sessionId, target) => {
+      setRestorePending(target);
+      try {
+        const result = await restoreSession(sessionId, target, null, token);
+        let refreshFailed = false;
+        try {
+          await onRollbackComplete?.();
+        } catch (refreshError) {
+          refreshFailed = true;
+          setNotification?.(`Version restored, but related data failed to refresh: ${refreshError.message}`);
+        }
+        if (!refreshFailed) {
+          setNotification?.(
+            result?.changed === false
+              ? result.message ?? 'Already matches selected version'
+              : 'Version restored successfully',
+          );
+        }
+        await loadSessions();
+        const detail = await fetchSessionDetail(sessionId, token);
+        setSelectedDetail(detail);
+      } catch (err) {
+        setNotification?.(`Restore failed: ${err.message}`);
+      } finally {
+        setRestorePending(null);
+      }
+    },
+    [token, loadSessions, setNotification, onRollbackComplete],
+  );
+
+  if (loading) {
+    return (
+      <div className="space-y-5">
+        <SectionHeader
+          title="Versions / Audit"
+          description="Every config change — click a row to see the diff and roll back."
+        />
+        <Card className="p-8 text-center text-sm text-slate-500">
+          Loading change history...
+        </Card>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="space-y-5">
+        <SectionHeader
+          title="Versions / Audit"
+          description="Every config change — click a row to see the diff and roll back."
+        />
+        <Card className="p-8 text-center text-sm text-rose-600">
+          Failed to load change history: {error}
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -103,15 +210,15 @@ export function Versions({ onNavigate }) {
         setQuery={setQuery}
         typeFilter={typeFilter}
         setTypeFilter={setTypeFilter}
-        resultCount={sessions.length}
+        resultCount={filteredSessions.length}
       />
 
       {detailsOpen ? (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
           <div className="xl:col-span-7">
             <Timeline
-              sessions={sessions}
-              selectedId={selected?.id}
+              sessions={filteredSessions}
+              selectedId={selectedId}
               onSelect={(id) => {
                 setSelectedId(id);
                 setDetailsOpen(true);
@@ -122,17 +229,20 @@ export function Versions({ onNavigate }) {
           </div>
           <div className="xl:col-span-5">
             <Inspector
-              session={selected}
+              session={selectedDetail}
+              detailLoading={detailLoading}
               onNavigate={onNavigate}
               onClose={() => setDetailsOpen(false)}
+              onRestore={handleRestore}
+              restorePending={restorePending}
             />
           </div>
         </div>
       ) : (
         <div className="mx-auto max-w-3xl">
           <Timeline
-            sessions={sessions}
-            selectedId={selected?.id}
+            sessions={filteredSessions}
+            selectedId={selectedId}
             onSelect={(id) => {
               setSelectedId(id);
               setDetailsOpen(true);
@@ -282,15 +392,13 @@ function TimelineRow({ session, selected, onSelect, showDateHeader }) {
   const meta = TYPE_META[session.type];
   const Icon = meta.icon;
   const [datePart, timePart] = session.time.split(' ');
-  const scopes = new Set(
-    session.changes.map((c) =>
-      c.site && c.env ? `${c.project} / ${c.site} / ${c.env}` : c.project,
-    ),
-  );
+  const scopeLabels = session.scopeLabels ?? [];
   const scopeText =
-    scopes.size === 1
-      ? [...scopes][0]
-      : `${scopes.size} different scopes`;
+    scopeLabels.length === 0
+      ? 'no scopes'
+      : scopeLabels.length === 1
+      ? scopeLabels[0]
+      : `${scopeLabels.length} different scopes`;
 
   return (
     <>
@@ -338,7 +446,7 @@ function TimelineRow({ session, selected, onSelect, showDateHeader }) {
           <p className="text-[11px] text-slate-500 mt-0.5 truncate">
             by <span className="font-medium text-slate-700">{session.actor.name}</span>
             <span className="text-slate-300"> · </span>
-            {session.changes.length} key{session.changes.length === 1 ? '' : 's'} changed on{' '}
+            {session.changeCount} key{session.changeCount === 1 ? '' : 's'} changed on{' '}
             <span className="text-slate-600">{scopeText}</span>
           </p>
         </div>
@@ -351,7 +459,14 @@ function TimelineRow({ session, selected, onSelect, showDateHeader }) {
   );
 }
 
-function Inspector({ session, onNavigate, onClose }) {
+function Inspector({ session, detailLoading, onNavigate, onClose, onRestore, restorePending }) {
+  if (detailLoading && !session) {
+    return (
+      <Card className="sticky top-0 p-8 text-center text-sm text-slate-500">
+        Loading change details...
+      </Card>
+    );
+  }
   if (!session) return null;
   const meta = TYPE_META[session.type];
 
@@ -393,7 +508,12 @@ function Inspector({ session, onNavigate, onClose }) {
           <LiveStatusBlock session={session} />
         </Section>
 
-        <ActionsBlock session={session} onNavigate={onNavigate} />
+        <ActionsBlock
+          session={session}
+          onNavigate={onNavigate}
+          onRestore={onRestore}
+          restorePending={restorePending}
+        />
       </div>
     </Card>
   );
@@ -535,39 +655,53 @@ function StatusCard({ tone, icon: Icon, text }) {
   );
 }
 
-function ActionsBlock({ session, onNavigate }) {
-  const isRollback = session.type === 'rollback';
-  const cannotRollback =
-    session.status === 'pending' || !session.rollbackTarget || isRollback;
+function ActionsBlock({ session, onNavigate, onRestore, restorePending }) {
+  const cannotRestore = session.status === 'pending' || Boolean(restorePending);
   const staleWarn = session.stillApplied === false && session.status === 'deployed';
+  const isTemplate = session.resourceKind === 'template';
+  const beforeLabel = isTemplate && session.versionFrom
+    ? `Restore v${session.versionFrom}`
+    : 'Restore Before';
+  const afterLabel = isTemplate && session.versionTo
+    ? `Restore v${session.versionTo}`
+    : 'Restore After';
 
-  const rollbackTip = cannotRollback
-    ? isRollback
-      ? 'Already a rollback'
-      : session.status === 'pending'
-      ? 'Not deployed yet'
-      : 'No target'
+  const restoreTip = cannotRestore
+    ? restorePending
+      ? 'Restore in progress'
+      : 'Not deployed yet'
     : staleWarn
-    ? 'Restores stale values'
+    ? 'Restores historical values'
     : '';
 
   return (
-    <div className="pt-1 flex gap-2">
-      <button
-        disabled={cannotRollback}
-        title={rollbackTip}
-        className={`flex-1 py-2 rounded-md text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
-          staleWarn && !cannotRollback
-            ? 'bg-amber-600 text-white hover:bg-amber-700'
-            : 'bg-indigo-600 text-white hover:bg-indigo-700'
-        } disabled:opacity-40 disabled:cursor-not-allowed`}
-      >
-        <Undo2 size={12} /> Roll back
-      </button>
+    <div className="pt-1 space-y-2">
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          disabled={cannotRestore}
+          title={restoreTip || 'Restore values from before this change'}
+          onClick={() => onRestore?.(session.id, 'before')}
+          className={`py-2 rounded-md text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+            staleWarn && !cannotRestore
+              ? 'bg-amber-600 text-white hover:bg-amber-700'
+              : 'bg-indigo-600 text-white hover:bg-indigo-700'
+          } disabled:opacity-40 disabled:cursor-not-allowed`}
+        >
+          <Undo2 size={12} /> {restorePending === 'before' ? 'Restoring...' : beforeLabel}
+        </button>
+        <button
+          disabled={cannotRestore}
+          title={restoreTip || 'Restore values from after this change'}
+          onClick={() => onRestore?.(session.id, 'after')}
+          className="py-2 rounded-md text-xs font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+        >
+          <Undo2 size={12} /> {restorePending === 'after' ? 'Restoring...' : afterLabel}
+        </button>
+      </div>
       <button
         disabled={!session.crId}
         onClick={() => session.crId && onNavigate?.(PAGES.REQUESTS)}
-        className="flex-1 py-2 rounded-md text-xs font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+        className="w-full py-2 rounded-md text-xs font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
       >
         <GitPullRequest size={12} /> Open CR
       </button>

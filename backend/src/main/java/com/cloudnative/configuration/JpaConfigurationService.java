@@ -5,6 +5,10 @@ import com.cloudnative.configuration.dto.TemplateCreateRequest;
 import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
 import com.cloudnative.configuration.dto.TemplateUpdateRequest;
 import com.cloudnative.project.ProjectConfigurationSourceRepository;
+import com.cloudnative.versioning.ChangeSession;
+import com.cloudnative.versioning.ChangeSessionType;
+import com.cloudnative.versioning.VersionHistoryService;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -22,17 +26,20 @@ public class JpaConfigurationService implements ConfigurationService {
     private final ConfigurationContentParser configurationContentParser;
     private final TemplateTypeRepository templateTypeRepository;
     private final ProjectConfigurationSourceRepository projectConfigurationSourceRepository;
+    private final VersionHistoryService versionHistoryService;
 
     public JpaConfigurationService(
             ConfigurationRepository configurationRepository,
             ConfigurationContentParser configurationContentParser,
             TemplateTypeRepository templateTypeRepository,
-            ProjectConfigurationSourceRepository projectConfigurationSourceRepository
+            ProjectConfigurationSourceRepository projectConfigurationSourceRepository,
+            VersionHistoryService versionHistoryService
     ) {
         this.configurationRepository = configurationRepository;
         this.configurationContentParser = configurationContentParser;
         this.templateTypeRepository = templateTypeRepository;
         this.projectConfigurationSourceRepository = projectConfigurationSourceRepository;
+        this.versionHistoryService = versionHistoryService;
     }
 
     @Override
@@ -103,7 +110,7 @@ public class JpaConfigurationService implements ConfigurationService {
 
     @Override
     @Transactional
-    public Configuration updateTemplate(UUID id, TemplateUpdateRequest request) {
+    public Configuration updateTemplate(UUID id, TemplateUpdateRequest request, UUID actorId) {
         if (request.format() == ConfigurationFormat.properties) {
             throw new ResponseStatusException(BAD_REQUEST, "Template format must be yaml or json");
         }
@@ -112,11 +119,35 @@ public class JpaConfigurationService implements ConfigurationService {
         TemplateType templateType = templateTypeRepository.findById(request.templateTypeId())
                 .orElseThrow(() -> new ResponseStatusException(BAD_REQUEST, "templateTypeId does not exist"));
 
+        JsonNode nextParsedContent =
+                configurationContentParser.parse(request.format(), request.rawContent());
+        boolean contentChanged = !template.getRawContent().equals(request.rawContent())
+                || !template.getParsedContent().equals(nextParsedContent);
+
+        if (contentChanged) {
+            ChangeSession session = versionHistoryService.createSession(
+                    ChangeSessionType.direct,
+                    actorId,
+                    null,
+                    "Template: " + request.name(),
+                    null
+            );
+            versionHistoryService.recordTemplateSnapshot(
+                    session.getId(),
+                    template.getId(),
+                    template.getVersion(),
+                    template.getRawContent(),
+                    template.getParsedContent(),
+                    actorId
+            );
+            template.bumpVersion();
+        }
+
         template.updateTemplate(
                 request.name(),
                 request.format(),
                 request.rawContent(),
-                configurationContentParser.parse(request.format(), request.rawContent()),
+                nextParsedContent,
                 templateType,
                 request.status()
         );

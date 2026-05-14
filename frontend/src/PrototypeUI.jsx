@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Sidebar } from './components/layout/Sidebar.jsx';
 import { Toast } from './components/layout/Toast.jsx';
@@ -131,31 +131,30 @@ export default function PrototypeUI() {
     };
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    setTemplatesLoading(true);
+  const loadTemplates = useCallback(async ({ showLoading = true } = {}) => {
+    if (showLoading) {
+      setTemplatesLoading(true);
+    }
     setTemplatesError(null);
 
-    fetchTemplates(token)
-      .then((items) => {
-        if (cancelled) return;
-        setTemplates(items);
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setTemplates([]);
-          setTemplatesError(`Failed to load templates: ${error.message}`);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setTemplatesLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
+    try {
+      const items = await fetchTemplates(token);
+      setTemplates(items);
+      return items;
+    } catch (error) {
+      setTemplates([]);
+      setTemplatesError(`Failed to load templates: ${error.message}`);
+      throw error;
+    } finally {
+      if (showLoading) {
+        setTemplatesLoading(false);
+      }
+    }
   }, [token]);
+
+  useEffect(() => {
+    loadTemplates().catch(() => {});
+  }, [loadTemplates]);
 
   useEffect(() => {
     let cancelled = false;
@@ -256,6 +255,17 @@ export default function PrototypeUI() {
     await deleteTemplate(templateId, token);
     setTemplates((current) => current.filter((template) => template.id !== templateId));
     setNotification('Template deleted.');
+  };
+
+  const handleVersionRollback = async () => {
+    const [, projectItems] = await Promise.all([
+      loadTemplates({ showLoading: false }),
+      fetchProjects(token),
+    ]);
+    const displayProjects = projectItems.some((project) => project.name === 'AI Agent')
+      ? projectItems
+      : [projectRows[0], ...projectItems];
+    setProjects(displayProjects);
   };
 
   const handleCreateProject = async (payload) => {
@@ -419,6 +429,7 @@ export default function PrototypeUI() {
                 canCreateTemplateOrProject={access.canCreateTemplateOrProject}
                 isAdmin={access.isAdmin}
                 token={token}
+                onVersionRollback={handleVersionRollback}
               />
             </motion.div>
           </AnimatePresence>
@@ -486,6 +497,7 @@ function PageRouter({
   canCreateTemplateOrProject,
   isAdmin,
   token,
+  onVersionRollback,
 }) {
   switch (activePage) {
     case PAGES.DASHBOARD:
@@ -551,7 +563,14 @@ function PageRouter({
     case PAGES.REQUESTS:
       return <Requests defaultFilter={requestsFilter} onApprove={onApprove} />;
     case PAGES.VERSIONS:
-      return <Versions onNavigate={onNavigate} />;
+      return (
+        <Versions
+          onNavigate={onNavigate}
+          token={token}
+          setNotification={setNotification}
+          onRollbackComplete={onVersionRollback}
+        />
+      );
     case PAGES.EXPORTS:
       return <Export />;
     case PAGES.ADMIN:

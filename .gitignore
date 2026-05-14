@@ -7,3 +7,4 @@
 /backend/target/*
 *.nvmrc
 .vscode/
+*.DS_Store

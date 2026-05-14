@@ -128,8 +128,17 @@ public class Configuration {
         this.templateType = templateType;
     }
 
+    public void restoreTemplateContent(String rawContent, JsonNode parsedContent) {
+        this.rawContent = rawContent;
+        this.parsedContent = parsedContent;
+    }
+
     public void archive() {
         this.status = ConfigurationStatus.archived;
+    }
+
+    public void bumpVersion() {
+        this.version = this.version + 1;
     }
 
     public UUID getId() {
