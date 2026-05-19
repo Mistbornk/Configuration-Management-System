@@ -8,6 +8,7 @@ import { fetchConfigurations } from './api/configurations.js';
 import {
   createTemplate,
   deleteTemplate,
+  fetchTemplateImpact,
   fetchTemplateTypes,
   fetchTemplates,
   updateTemplate,
@@ -532,6 +533,8 @@ function PageRouter({
           onOpenImpact={onOpenImpact}
           onProposeChange={onProposeChange}
           canCreateTemplate={canCreateTemplateOrProject}
+          token={token}
+          onFetchTemplateImpact={fetchTemplateImpact}
         />
       );
     case PAGES.PROJECTS:

@@ -5,6 +5,7 @@ import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
 import com.cloudnative.configuration.dto.TemplateCreateRequest;
 import com.cloudnative.configuration.dto.TemplateUpdateRequest;
 import com.cloudnative.identity.security.AuthenticatedUser;
+import com.cloudnative.project.ProjectCompositionService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -335,6 +336,11 @@ class ConfigurationControllerTest {
                 TemplateKeyPathExtractor templateKeyPathExtractor
         ) {
             return new TemplateMetadataService(configurationRepository, templateKeyPathExtractor);
+        }
+
+        @Bean
+        ProjectCompositionService projectCompositionService() {
+            return mock(ProjectCompositionService.class);
         }
     }
 

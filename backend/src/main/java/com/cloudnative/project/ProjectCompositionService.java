@@ -6,6 +6,7 @@ import com.cloudnative.configuration.ConfigurationRepository;
 import com.cloudnative.configuration.TemplateKeyPathExtractor;
 import com.cloudnative.configuration.TemplateType;
 import com.cloudnative.configuration.TemplateTypeRepository;
+import com.cloudnative.configuration.dto.TemplateImpactResponse;
 import com.cloudnative.configuration.dto.TemplateTypeResponse;
 import com.cloudnative.identity.role.Environment;
 import com.cloudnative.identity.role.EnvironmentRepository;
@@ -115,6 +116,59 @@ public class ProjectCompositionService {
                 project.getProjectName(),
                 ProjectScopeResponse.from(scope, sources.size()),
                 sections
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<TemplateImpactResponse> findTemplateImpact(UUID templateId) {
+        configurationRepository.findByIdAndKind(templateId, ConfigurationKind.template)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Template not found"));
+
+        return jdbcTemplate.query(
+                """
+                SELECT p.id AS project_id,
+                       p.project_code,
+                       p.project_name,
+                       s.id AS scope_id,
+                       site.id AS site_id,
+                       site.site_code,
+                       COALESCE(site.site_name, 'Global') AS site_name,
+                       env.id AS environment_id,
+                       env.env_code,
+                       COALESCE(env.env_name, 'Default') AS environment_name,
+                       pcs.priority
+                FROM project_configuration_sources pcs
+                JOIN projects p ON p.id = pcs.project_id
+                JOIN scopes s ON s.id = pcs.scope_id
+                LEFT JOIN sites site ON site.id = s.site_id
+                LEFT JOIN environments env ON env.id = s.environment_id
+                WHERE pcs.template_config_id = ?
+                  AND pcs.enabled = true
+                ORDER BY p.project_name ASC,
+                         COALESCE(site.site_name, 'Global') ASC,
+                         CASE COALESCE(env.env_name, 'Default')
+                             WHEN 'Development' THEN 1
+                             WHEN 'Testing' THEN 2
+                             WHEN 'Staging' THEN 3
+                             WHEN 'Production' THEN 4
+                             ELSE 99
+                         END,
+                         pcs.priority ASC
+                """,
+                (rs, rowNum) -> new TemplateImpactResponse(
+                        rs.getObject("project_id", UUID.class),
+                        rs.getString("project_code"),
+                        rs.getString("project_name"),
+                        rs.getObject("scope_id", UUID.class),
+                        rs.getObject("site_id", UUID.class),
+                        rs.getString("site_code"),
+                        rs.getString("site_name"),
+                        rs.getObject("environment_id", UUID.class),
+                        rs.getString("env_code"),
+                        rs.getString("environment_name"),
+                        rs.getInt("priority")
+                ),
+                templateId
         );
     }
 
