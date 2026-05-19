@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  AlertTriangle,
   Check,
   ChevronRight,
   Database,
@@ -12,8 +13,10 @@ import {
   PanelLeftOpen,
   Plus,
   Radar,
+  Save,
   Search,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import { Badge, Card, SectionHeader } from '../components/ui/index.js';
@@ -45,6 +48,14 @@ export function Projects({
   loading = false,
   error = null,
   onCreateProject,
+  onCloneProject,
+  onUpdateProject,
+  onDeleteProject,
+  onUpdateProjectTemplates,
+  onAddProjectScope,
+  onRemoveProjectScope,
+  sites = [],
+  environments = [],
   templateTypes = [],
   token,
 }) {
@@ -61,6 +72,12 @@ export function Projects({
   const [scopeConfigError, setScopeConfigError] = useState(null);
   const [cloneDraft, setCloneDraft] = useState(null);
   const [viewingTemplate, setViewingTemplate] = useState(null);
+  const [editingProject, setEditingProject] = useState(null);
+  const [deletingProject, setDeletingProject] = useState(null);
+  const [editingTemplatesFor, setEditingTemplatesFor] = useState(null);
+  const [showAddScope, setShowAddScope] = useState(false);
+  const [scopeMutating, setScopeMutating] = useState(false);
+  const [deletingScope, setDeletingScope] = useState(null);
 
   const selectedProject =
     projects.find((p) => p.name === selectedProjectName) ?? null;
@@ -332,10 +349,21 @@ export function Projects({
                 </div>
               </div>
             ) : null}
+            {!listCollapsed && pickerLevel !== 'project' && selectedProject?.id && onAddProjectScope ? (
+              <button
+                onClick={() => setShowAddScope(true)}
+                title="Add factory + environment scope"
+                className="p-1.5 rounded-md text-indigo-600 hover:bg-indigo-50 transition-colors ml-auto"
+              >
+                <Plus size={16} />
+              </button>
+            ) : null}
             <button
               onClick={() => setListCollapsed(!listCollapsed)}
               title={listCollapsed ? 'Expand list' : 'Collapse list'}
-              className="p-1.5 rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors ml-auto"
+              className={`p-1.5 rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors ${
+                pickerLevel !== 'project' && selectedProject?.id && onAddProjectScope ? '' : 'ml-auto'
+              }`}
             >
               {listCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
             </button>
@@ -376,6 +404,15 @@ export function Projects({
               onSelectProject={handleSelectProject}
               onSelectFactory={handleSelectFactory}
               onSelectEnv={handleSelectEnv}
+              canManageProject={canCreateProject}
+              onRequestEditProject={onUpdateProject ? setEditingProject : null}
+              onRequestEditTemplates={onUpdateProjectTemplates ? setEditingTemplatesFor : null}
+              onRequestDeleteProject={onDeleteProject ? setDeletingProject : null}
+              factoryScopes={factoryScopes}
+              scopeMutating={scopeMutating}
+              onRequestDeleteScope={onRemoveProjectScope ? (scope) => {
+                setDeletingScope(scope);
+              } : null}
             />
           )}
         </Card>
@@ -417,8 +454,23 @@ export function Projects({
             initialProjectName={selectedProject?.name}
             initialSiteName={selectedSiteName}
             initialEnvName={selectedEnvName}
+            token={token}
             onClose={() => setShowClone(false)}
             onSelect={handleSelectCloneSource}
+            onClone={onCloneProject ? async (payload) => {
+              const created = await onCloneProject(payload.sourceProjectId, {
+                projectCode: payload.projectCode,
+                projectName: payload.projectName,
+                sourceScopeId: payload.sourceScopeId,
+                templateSelections: payload.templateSelections,
+              });
+              setSelectedProjectName(created.name);
+              setSelectedSiteName(payload.siteName);
+              setSelectedEnvName(payload.environmentName);
+              setPickerLevel('env');
+              setShowClone(false);
+              return created;
+            } : null}
           />
         ) : null}
 
@@ -429,6 +481,88 @@ export function Projects({
             templateTypes={templateTypes}
             onClose={() => setShowCreate(false)}
             onCreate={handleCreate}
+          />
+        ) : null}
+
+        {editingProject && onUpdateProject ? (
+          <EditProjectModal
+            project={editingProject}
+            existingProjects={projects}
+            onClose={() => setEditingProject(null)}
+            onSave={async ({ projectCode, projectName }) => {
+              const updated = await onUpdateProject(editingProject.id, { projectCode, projectName });
+              if (selectedProjectName === editingProject.name) {
+                setSelectedProjectName(updated.name);
+              }
+              setEditingProject(null);
+            }}
+          />
+        ) : null}
+
+        {editingTemplatesFor && onUpdateProjectTemplates ? (
+          <EditTemplatesModal
+            project={editingTemplatesFor}
+            templates={templates}
+            onClose={() => setEditingTemplatesFor(null)}
+            onSave={async (templateIds) => {
+              await onUpdateProjectTemplates(editingTemplatesFor.id, templateIds);
+              setEditingTemplatesFor(null);
+            }}
+          />
+        ) : null}
+
+        {deletingProject && onDeleteProject ? (
+          <ConfirmDeleteProjectModal
+            project={deletingProject}
+            onClose={() => setDeletingProject(null)}
+            onConfirm={async () => {
+              await onDeleteProject(deletingProject.id);
+              if (selectedProjectName === deletingProject.name) {
+                setSelectedProjectName(null);
+                setSelectedSiteName(null);
+                setSelectedEnvName(null);
+                setPickerLevel('project');
+              }
+              setDeletingProject(null);
+            }}
+          />
+        ) : null}
+
+        {deletingScope && onRemoveProjectScope && selectedProject ? (
+          <ConfirmDeleteScopeModal
+            scope={deletingScope}
+            onClose={scopeMutating ? () => {} : () => setDeletingScope(null)}
+            onConfirm={async () => {
+              setScopeMutating(true);
+              try {
+                await onRemoveProjectScope(selectedProject.id, deletingScope.scopeId);
+                if (selectedSiteName === deletingScope.siteName && selectedEnvName === deletingScope.envName) {
+                  setSelectedEnvName(null);
+                }
+                setDeletingScope(null);
+              } finally {
+                setScopeMutating(false);
+              }
+            }}
+          />
+        ) : null}
+
+        {showAddScope && selectedProject && onAddProjectScope ? (
+          <AddScopeModal
+            project={selectedProject}
+            sites={sites}
+            environments={environments}
+            mutating={scopeMutating}
+            onClose={() => setShowAddScope(false)}
+            onSubmit={async ({ siteId, environmentId }) => {
+              setScopeMutating(true);
+              try {
+                await onAddProjectScope(selectedProject.id, { siteId, environmentId });
+                setShowAddScope(false);
+              } finally {
+                setScopeMutating(false);
+              }
+            }}
           />
         ) : null}
       </AnimatePresence>
@@ -541,8 +675,16 @@ function ProjectPickerList({
   onSelectProject,
   onSelectFactory,
   onSelectEnv,
+  canManageProject = false,
+  onRequestEditProject,
+  onRequestEditTemplates,
+  onRequestDeleteProject,
+  factoryScopes = [],
+  scopeMutating = false,
+  onRequestDeleteScope,
 }) {
   if (level === 'project') {
+    const showRowActions = canManageProject && (onRequestEditProject || onRequestEditTemplates || onRequestDeleteProject);
     return (
       <div className="divide-y divide-slate-100">
         {loading ? (
@@ -554,24 +696,73 @@ function ProjectPickerList({
         {!loading && !error && projects.length === 0 ? (
           <p className="px-5 py-8 text-sm text-slate-400 text-center">No projects yet.</p>
         ) : null}
-        {projects.map((project) => (
-          <button
-            key={project.name}
-            onClick={() => onSelectProject(project)}
-            className={`w-full text-left px-5 py-4 hover:bg-slate-50 transition-colors ${
-              selectedProject?.name === project.name ? 'bg-indigo-50' : ''
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="font-semibold text-slate-900">{project.name}</p>
-                <p className="text-xs text-slate-500 mt-1">{project.owner}</p>
-              </div>
-              <ChevronRight size={16} className="text-slate-300" />
+        {projects.map((project) => {
+          const active = selectedProject?.name === project.name;
+          const projectId = project.id ?? null;
+          const canMutate = Boolean(projectId);
+          return (
+            <div
+              key={project.name}
+              className={`group relative px-5 py-4 hover:bg-slate-50 transition-colors ${
+                active ? 'bg-indigo-50' : ''
+              }`}
+            >
+              <button
+                onClick={() => onSelectProject(project)}
+                className="w-full text-left"
+              >
+                <div className="flex items-center justify-between">
+                  <div className="min-w-0 pr-2">
+                    <p className="font-semibold text-slate-900 truncate">{project.name}</p>
+                    <p className="text-xs text-slate-500 mt-1 truncate">{project.owner}</p>
+                  </div>
+                  <ChevronRight size={16} className="text-slate-300 shrink-0" />
+                </div>
+                <p className="text-xs text-slate-400 mt-2">{project.summary}</p>
+              </button>
+              {showRowActions && canMutate ? (
+                <div className="mt-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                  {onRequestEditProject ? (
+                    <button
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onRequestEditProject(project);
+                      }}
+                      title="Edit name and code"
+                      className="p-1.5 rounded-md text-slate-500 hover:bg-white hover:text-indigo-600 border border-transparent hover:border-slate-200"
+                    >
+                      <Edit3 size={14} />
+                    </button>
+                  ) : null}
+                  {onRequestEditTemplates ? (
+                    <button
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onRequestEditTemplates(project);
+                      }}
+                      title="Change template selection"
+                      className="p-1.5 rounded-md text-slate-500 hover:bg-white hover:text-indigo-600 border border-transparent hover:border-slate-200"
+                    >
+                      <Layers size={14} />
+                    </button>
+                  ) : null}
+                  {onRequestDeleteProject ? (
+                    <button
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onRequestDeleteProject(project);
+                      }}
+                      title="Delete project"
+                      className="p-1.5 rounded-md text-slate-500 hover:bg-white hover:text-rose-600 border border-transparent hover:border-rose-200"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
-            <p className="text-xs text-slate-400 mt-2">{project.summary}</p>
-          </button>
-        ))}
+          );
+        })}
       </div>
     );
   }
@@ -611,21 +802,48 @@ function ProjectPickerList({
       ) : (
         envNames.map((envName) => {
           const active = selectedEnvName === envName;
+          const matchingScope = factoryScopes.find(
+            (item) => item.siteName === selectedSiteName && item.environmentName === envName,
+          );
           return (
-            <button
+            <div
               key={envName}
-              onClick={() => onSelectEnv(envName)}
-              className={`w-full px-4 py-3 rounded-lg text-left transition-colors border ${
+              className={`group relative w-full rounded-lg border ${
                 active
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                  : 'bg-white border-slate-100 text-slate-600 hover:bg-slate-50'
+                  ? 'bg-emerald-50 border-emerald-200'
+                  : 'bg-white border-slate-100 hover:bg-slate-50'
               }`}
             >
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm font-bold">{envName}</span>
-                {active ? <Badge variant="green">Selected</Badge> : null}
-              </div>
-            </button>
+              <button
+                onClick={() => onSelectEnv(envName)}
+                className={`w-full px-4 py-3 text-left ${
+                  active ? 'text-emerald-900' : 'text-slate-600'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-bold">{envName}</span>
+                  {active ? <Badge variant="green">Selected</Badge> : null}
+                </div>
+              </button>
+              {onRequestDeleteScope && matchingScope?.id ? (
+                <button
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (scopeMutating) return;
+                    onRequestDeleteScope({
+                      scopeId: matchingScope.id,
+                      siteName: selectedSiteName,
+                      envName,
+                    });
+                  }}
+                  disabled={scopeMutating}
+                  title="Remove this factory + environment scope"
+                  className="absolute top-2 right-2 p-1.5 rounded-md text-slate-400 hover:bg-white hover:text-rose-600 border border-transparent hover:border-rose-200 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity disabled:opacity-40"
+                >
+                  <Trash2 size={14} />
+                </button>
+              ) : null}
+            </div>
           );
         })
       )}
@@ -902,9 +1120,17 @@ function CloneProjectModal({
   initialProjectName,
   initialSiteName,
   initialEnvName,
+  token,
   onClose,
   onSelect,
+  onClone,
 }) {
+  const [targetCode, setTargetCode] = useState('');
+  const [targetName, setTargetName] = useState('');
+  const [cloning, setCloning] = useState(false);
+  const [cloneError, setCloneError] = useState(null);
+  const [sectionsByScopeId, setSectionsByScopeId] = useState({});
+  const [sectionsLoading, setSectionsLoading] = useState(false);
   const [projectName, setProjectName] = useState(initialProjectName ?? projects[0]?.name ?? null);
   const [viewingTemplate, setViewingTemplate] = useState(null);
   const selectedProject = projects.find((project) => project.name === projectName) ?? projects[0] ?? null;
@@ -929,7 +1155,7 @@ function CloneProjectModal({
   const selectedScope = factoryScopes.find(
     (item) => item.siteName === siteName && item.environmentName === environmentName,
   ) ?? null;
-  const sections = selectedScope?.sections ?? [];
+  const sections = (selectedScope ? sectionsByScopeId[selectedScope.id] : null) ?? selectedScope?.sections ?? [];
   const [templateSourceScopes, setTemplateSourceScopes] = useState({});
   const effectiveSections = useMemo(() => {
     if (!selectedScope) return [];
@@ -938,7 +1164,8 @@ function CloneProjectModal({
       const key = templateTypeKey(section);
       const overrideScopeId = templateSourceScopes[key];
       const sourceScope = factoryScopes.find((item) => item.id === overrideScopeId) ?? selectedScope;
-      const sourceSection = (sourceScope.sections ?? []).find((candidate) => (
+      const candidateSections = sectionsByScopeId[sourceScope.id] ?? sourceScope.sections ?? [];
+      const sourceSection = candidateSections.find((candidate) => (
         templateTypeKey(candidate) === key
       )) ?? section;
 
@@ -952,7 +1179,7 @@ function CloneProjectModal({
         },
       };
     });
-  }, [factoryScopes, sections, selectedScope, templateSourceScopes]);
+  }, [factoryScopes, sections, sectionsByScopeId, selectedScope, templateSourceScopes]);
   const mixedTemplateCount = effectiveSections.filter((section) => section.cloneSource?.mixed).length;
 
   useEffect(() => {
@@ -970,6 +1197,36 @@ function CloneProjectModal({
       setEnvironmentName(nextEnv);
     }
   }, [envNames, environmentName]);
+
+  useEffect(() => {
+    if (!selectedProject?.id || !selectedScope?.id) return;
+    if (sectionsByScopeId[selectedScope.id]) return;
+
+    let cancelled = false;
+    setSectionsLoading(true);
+    fetchProjectScopeConfig(selectedProject.id, selectedScope.id, token)
+      .then((config) => {
+        if (cancelled) return;
+        setSectionsByScopeId((current) => ({
+          ...current,
+          [selectedScope.id]: config?.sections ?? [],
+        }));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSectionsByScopeId((current) => ({
+          ...current,
+          [selectedScope.id]: [],
+        }));
+      })
+      .finally(() => {
+        if (!cancelled) setSectionsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedProject?.id, selectedScope?.id, token, sectionsByScopeId]);
 
   const selectProject = (nextProjectName) => {
     setProjectName(nextProjectName);
@@ -1005,6 +1262,22 @@ function CloneProjectModal({
       }
       return next;
     });
+
+    if (selectedProject?.id && nextScope.id !== selectedScope?.id && !sectionsByScopeId[nextScope.id]) {
+      fetchProjectScopeConfig(selectedProject.id, nextScope.id, token)
+        .then((config) => {
+          setSectionsByScopeId((current) => ({
+            ...current,
+            [nextScope.id]: config?.sections ?? [],
+          }));
+        })
+        .catch(() => {
+          setSectionsByScopeId((current) => ({
+            ...current,
+            [nextScope.id]: [],
+          }));
+        });
+    }
   };
 
   const submit = () => {
@@ -1016,6 +1289,46 @@ function CloneProjectModal({
       scopeId: selectedScope?.id,
       sections: effectiveSections,
     });
+  };
+
+  const trimmedCode = targetCode.trim();
+  const trimmedName = targetName.trim();
+  const codeConflict = trimmedCode && projects.some((project) => project.code === trimmedCode);
+  const nameConflict = trimmedName && projects.some((project) => project.name === trimmedName);
+  const canClone = Boolean(
+    onClone
+      && selectedProject?.id
+      && selectedScope?.id
+      && trimmedCode
+      && trimmedName
+      && !codeConflict
+      && !nameConflict
+      && !cloning
+      && effectiveSections.length > 0,
+  );
+
+  const cloneNow = async () => {
+    if (!canClone) return;
+    setCloneError(null);
+    setCloning(true);
+    try {
+      const templateIds = effectiveSections
+        .map((section) => section.templateId)
+        .filter(Boolean);
+      await onClone({
+        sourceProjectId: selectedProject.id,
+        sourceScopeId: selectedScope.id,
+        siteName,
+        environmentName,
+        projectCode: trimmedCode,
+        projectName: trimmedName,
+        templateSelections: templateIds,
+      });
+    } catch (err) {
+      setCloneError(err?.message ?? 'Failed to clone project.');
+    } finally {
+      setCloning(false);
+    }
   };
 
   return (
@@ -1140,6 +1453,9 @@ function CloneProjectModal({
                         Each template type starts from the selected base scope. Change Factory or Environment on a row to pull that template from another scope.
                       </p>
                     </div>
+                    {sectionsLoading && effectiveSections.length === 0 ? (
+                      <p className="px-2 py-6 text-xs text-slate-400 text-center">Loading templates…</p>
+                    ) : null}
                     {effectiveSections.map((section) => (
                       <CloneTemplateSourceCard
                         key={`${section.templateId}-${section.priority}`}
@@ -1157,27 +1473,84 @@ function CloneProjectModal({
           </div>
         </div>
 
+        {onClone ? (
+          <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/60 flex flex-col gap-2">
+            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">New project</p>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                value={targetCode}
+                onChange={(event) => setTargetCode(event.target.value)}
+                placeholder="New project code (e.g. ai-agent-clone)"
+                className={`px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 ${
+                  codeConflict
+                    ? 'border-rose-300 focus:ring-rose-500/20'
+                    : 'border-slate-200 focus:ring-indigo-500/20'
+                }`}
+              />
+              <input
+                value={targetName}
+                onChange={(event) => setTargetName(event.target.value)}
+                placeholder="New project name"
+                className={`px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 ${
+                  nameConflict
+                    ? 'border-rose-300 focus:ring-rose-500/20'
+                    : 'border-slate-200 focus:ring-indigo-500/20'
+                }`}
+              />
+            </div>
+            {codeConflict ? (
+              <p className="text-[11px] text-rose-600">Project code "{trimmedCode}" already exists.</p>
+            ) : null}
+            {nameConflict ? (
+              <p className="text-[11px] text-rose-600">A project named "{trimmedName}" already exists.</p>
+            ) : null}
+            {cloneError ? (
+              <p className="text-[11px] text-rose-600">{cloneError}</p>
+            ) : null}
+          </div>
+        ) : null}
+
         <div className="px-6 py-4 border-t border-slate-100 bg-white flex items-center justify-between gap-3">
           <p className="text-xs text-slate-500">
-            Clone creation will use this selected source scope as the reference config.
+            {onClone
+              ? 'Clone copies all factory + environment scopes from the source project. Mixed templates apply to the chosen source scope.'
+              : 'Clone creation will use this selected source scope as the reference config.'}
           </p>
           <div className="flex items-center gap-2">
             <button
               onClick={onClose}
-              className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+              disabled={cloning}
+              className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-60"
             >
               Cancel
             </button>
+            {onClone ? (
+              <button
+                onClick={cloneNow}
+                disabled={!canClone}
+                className={`px-4 py-2 rounded-lg text-sm font-semibold text-white flex items-center gap-2 ${
+                  canClone
+                    ? 'bg-indigo-600 hover:bg-indigo-700'
+                    : 'bg-slate-300 cursor-not-allowed'
+                }`}
+              >
+                <Sparkles size={14} /> {cloning ? 'Cloning...' : 'Clone Project'}
+              </button>
+            ) : null}
             <button
               onClick={submit}
-              disabled={!selectedScope}
-              className={`px-4 py-2 rounded-lg text-sm font-semibold text-white ${
-                selectedScope
-                  ? 'bg-indigo-600 hover:bg-indigo-700'
-                  : 'bg-slate-300 cursor-not-allowed'
+              disabled={!selectedScope || cloning}
+              className={`px-4 py-2 rounded-lg text-sm font-semibold ${
+                onClone
+                  ? selectedScope && !cloning
+                    ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    : 'border border-slate-200 bg-white text-slate-400 cursor-not-allowed'
+                  : selectedScope
+                  ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                  : 'bg-slate-300 text-white cursor-not-allowed'
               }`}
             >
-              Select Clone Source
+              {onClone ? 'Preview only' : 'Select Clone Source'}
             </button>
           </div>
         </div>
@@ -2045,5 +2418,519 @@ function PreviewRow({ label, items, emptyText }) {
 function ModalLabel({ children }) {
   return (
     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">{children}</label>
+  );
+}
+
+function ModalShell({ icon: IconComponent, title, description, onClose, children, footer, widthClass = 'w-[min(560px,92vw)]' }) {
+  return (
+    <>
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={onClose}
+        className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-40"
+      />
+      <motion.div
+        initial={{ opacity: 0, y: 20, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 20, scale: 0.97 }}
+        transition={{ type: 'spring', damping: 28, stiffness: 260 }}
+        className={`fixed inset-x-0 top-[10vh] mx-auto ${widthClass} max-h-[80vh] bg-white rounded-2xl shadow-2xl z-50 flex flex-col overflow-hidden`}
+      >
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+          <div className="flex items-center gap-3 min-w-0">
+            {IconComponent ? (
+              <div className="p-2 rounded-lg bg-indigo-600 text-white shrink-0">
+                <IconComponent size={18} />
+              </div>
+            ) : null}
+            <div className="min-w-0">
+              <h3 className="font-bold text-slate-900 truncate">{title}</h3>
+              {description ? (
+                <p className="text-xs text-slate-500 truncate">{description}</p>
+              ) : null}
+            </div>
+          </div>
+          <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-md">
+            <X size={18} className="text-slate-400" />
+          </button>
+        </div>
+        <div className={`flex-1 overflow-y-auto ${scrollbar.scrollbar}`}>
+          {children}
+        </div>
+        {footer ? (
+          <div className="px-6 py-3 border-t border-slate-100 flex items-center justify-end gap-2 bg-white">
+            {footer}
+          </div>
+        ) : null}
+      </motion.div>
+    </>
+  );
+}
+
+function EditProjectModal({ project, existingProjects, onClose, onSave }) {
+  const [projectCode, setProjectCode] = useState(project.code ?? '');
+  const [projectName, setProjectName] = useState(project.name ?? '');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+
+  const trimmedCode = projectCode.trim();
+  const trimmedName = projectName.trim();
+
+  const codeConflict = trimmedCode && trimmedCode !== project.code &&
+    existingProjects.some((other) => other.id !== project.id && other.code === trimmedCode);
+  const nameConflict = trimmedName && trimmedName !== project.name &&
+    existingProjects.some((other) => other.id !== project.id && other.name === trimmedName);
+  const dirty = trimmedCode !== project.code || trimmedName !== project.name;
+  const canSubmit = !submitting && dirty && trimmedCode.length > 0 && trimmedName.length > 0 && !codeConflict && !nameConflict;
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await onSave({
+        projectCode: trimmedCode === project.code ? undefined : trimmedCode,
+        projectName: trimmedName === project.name ? undefined : trimmedName,
+      });
+    } catch (err) {
+      setError(err?.message ?? 'Failed to update project.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <ModalShell
+      icon={Edit3}
+      title="Edit Project"
+      description="Rename this project or change its code"
+      onClose={onClose}
+      footer={
+        <>
+          <button
+            onClick={onClose}
+            className="px-3 py-1.5 rounded-lg text-sm font-medium border border-slate-200 text-slate-700 bg-white hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={submit}
+            disabled={!canSubmit}
+            className={`px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 ${
+              canSubmit
+                ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+            }`}
+          >
+            <Save size={14} /> {submitting ? 'Saving...' : 'Save'}
+          </button>
+        </>
+      }
+    >
+      <div className="p-6 space-y-4">
+        <div>
+          <ModalLabel>Project code</ModalLabel>
+          <input
+            value={projectCode}
+            onChange={(event) => setProjectCode(event.target.value)}
+            className={`mt-2 w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 ${
+              codeConflict
+                ? 'border-rose-300 focus:ring-rose-500/20'
+                : 'border-slate-200 focus:ring-indigo-500/20'
+            }`}
+          />
+          {codeConflict ? (
+            <p className="text-[11px] text-rose-600 mt-1">A project code "{trimmedCode}" already exists.</p>
+          ) : null}
+        </div>
+        <div>
+          <ModalLabel>Project name</ModalLabel>
+          <input
+            value={projectName}
+            onChange={(event) => setProjectName(event.target.value)}
+            className={`mt-2 w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 ${
+              nameConflict
+                ? 'border-rose-300 focus:ring-rose-500/20'
+                : 'border-slate-200 focus:ring-indigo-500/20'
+            }`}
+          />
+          {nameConflict ? (
+            <p className="text-[11px] text-rose-600 mt-1">A project named "{trimmedName}" already exists.</p>
+          ) : null}
+        </div>
+        {error ? (
+          <div className="p-3 rounded-lg bg-rose-50 border border-rose-100 text-xs text-rose-700">{error}</div>
+        ) : null}
+      </div>
+    </ModalShell>
+  );
+}
+
+function EditTemplatesModal({ project, templates, onClose, onSave }) {
+  const initialIds = useMemo(() => new Set(
+    (project.templateSelections ?? [])
+      .map((selection) => selection.templateId)
+      .filter(Boolean),
+  ), [project]);
+
+  const [picked, setPicked] = useState(initialIds);
+  const [query, setQuery] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+
+  const filteredTemplates = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return templates;
+    return templates.filter((template) =>
+      template.name.toLowerCase().includes(q) ||
+      String(template.templateType?.name ?? '').toLowerCase().includes(q),
+    );
+  }, [templates, query]);
+
+  const togglePick = (template) => {
+    const next = new Set(picked);
+    if (next.has(template.id)) {
+      next.delete(template.id);
+    } else {
+      templates
+        .filter((other) => other.templateType?.id && other.templateType.id === template.templateType?.id)
+        .forEach((other) => next.delete(other.id));
+      next.add(template.id);
+    }
+    setPicked(next);
+  };
+
+  const dirty = picked.size !== initialIds.size ||
+    Array.from(picked).some((id) => !initialIds.has(id));
+
+  const submit = async () => {
+    if (!dirty || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await onSave(Array.from(picked));
+    } catch (err) {
+      setError(err?.message ?? 'Failed to update templates.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <ModalShell
+      icon={Layers}
+      title={`Edit Templates — ${project.name}`}
+      description="Pick one template per type. Changes apply to the default project scope."
+      onClose={onClose}
+      widthClass="w-[min(720px,92vw)]"
+      footer={
+        <>
+          <button
+            onClick={onClose}
+            className="px-3 py-1.5 rounded-lg text-sm font-medium border border-slate-200 text-slate-700 bg-white hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={submit}
+            disabled={!dirty || submitting}
+            className={`px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 ${
+              dirty && !submitting
+                ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+            }`}
+          >
+            <Save size={14} /> {submitting ? 'Saving...' : `Save (${picked.size} selected)`}
+          </button>
+        </>
+      }
+    >
+      <div className="p-6 space-y-4">
+        <div className="relative">
+          <Search className="absolute left-3 top-2.5 text-slate-400" size={14} />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search templates..."
+            className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+          />
+        </div>
+        <div className="rounded-lg border border-slate-200 divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
+          {filteredTemplates.length === 0 ? (
+            <p className="px-4 py-6 text-xs text-slate-400 text-center">No templates match.</p>
+          ) : null}
+          {filteredTemplates.map((template) => {
+            const active = picked.has(template.id);
+            const typeName = template.templateType?.name ?? 'Untyped';
+            return (
+              <button
+                key={template.id}
+                onClick={() => togglePick(template)}
+                className={`w-full px-4 py-3 text-left flex items-start gap-3 transition-colors ${
+                  active ? 'bg-indigo-50' : 'hover:bg-slate-50'
+                }`}
+              >
+                <span className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                  active ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-slate-300 bg-white'
+                }`}>
+                  {active ? <Check size={12} /> : null}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-slate-900 truncate">{template.name}</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {typeName} · {template.keysCount ?? 0} keys
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+        {error ? (
+          <div className="p-3 rounded-lg bg-rose-50 border border-rose-100 text-xs text-rose-700">{error}</div>
+        ) : null}
+      </div>
+    </ModalShell>
+  );
+}
+
+function ConfirmDeleteProjectModal({ project, onClose, onConfirm }) {
+  const [confirmText, setConfirmText] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+
+  const canConfirm = !submitting && confirmText === project.name;
+
+  const submit = async () => {
+    if (!canConfirm) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await onConfirm();
+    } catch (err) {
+      setError(err?.message ?? 'Failed to delete project.');
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <ModalShell
+      icon={AlertTriangle}
+      title="Delete Project"
+      description="This action cannot be undone"
+      onClose={submitting ? () => {} : onClose}
+      footer={
+        <>
+          <button
+            onClick={onClose}
+            disabled={submitting}
+            className="px-3 py-1.5 rounded-lg text-sm font-medium border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-60"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={submit}
+            disabled={!canConfirm}
+            className={`px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 ${
+              canConfirm
+                ? 'bg-rose-600 text-white hover:bg-rose-700'
+                : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+            }`}
+          >
+            <Trash2 size={14} /> {submitting ? 'Deleting...' : 'Delete project'}
+          </button>
+        </>
+      }
+    >
+      <div className="p-6 space-y-4">
+        <p className="text-sm text-slate-700">
+          Deleting <span className="font-bold">{project.name}</span> will remove all of its scopes and
+          template selections. This cannot be undone.
+        </p>
+        <div>
+          <ModalLabel>Type the project name to confirm</ModalLabel>
+          <input
+            autoFocus
+            value={confirmText}
+            onChange={(event) => setConfirmText(event.target.value)}
+            placeholder={project.name}
+            className="mt-2 w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+          />
+        </div>
+        {error ? (
+          <div className="p-3 rounded-lg bg-rose-50 border border-rose-100 text-xs text-rose-700">{error}</div>
+        ) : null}
+      </div>
+    </ModalShell>
+  );
+}
+
+function ConfirmDeleteScopeModal({ scope, onClose, onConfirm }) {
+  const expected = `${scope.siteName} / ${scope.envName}`;
+  const [confirmText, setConfirmText] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+
+  const canConfirm = !submitting && confirmText.trim() === expected;
+
+  const submit = async () => {
+    if (!canConfirm) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await onConfirm();
+    } catch (err) {
+      setError(err?.message ?? 'Failed to remove scope.');
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <ModalShell
+      icon={AlertTriangle}
+      title="Remove Scope"
+      description="This will delete the factory + environment scope and its template selections"
+      onClose={submitting ? () => {} : onClose}
+      footer={
+        <>
+          <button
+            onClick={onClose}
+            disabled={submitting}
+            className="px-3 py-1.5 rounded-lg text-sm font-medium border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-60"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={submit}
+            disabled={!canConfirm}
+            className={`px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 ${
+              canConfirm
+                ? 'bg-rose-600 text-white hover:bg-rose-700'
+                : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+            }`}
+          >
+            <Trash2 size={14} /> {submitting ? 'Removing...' : 'Remove scope'}
+          </button>
+        </>
+      }
+    >
+      <div className="p-6 space-y-4">
+        <p className="text-sm text-slate-700">
+          Removing <span className="font-bold">{expected}</span> deletes its template selections. This
+          cannot be undone.
+        </p>
+        <div>
+          <ModalLabel>Type the factory + environment name to confirm</ModalLabel>
+          <input
+            autoFocus
+            value={confirmText}
+            onChange={(event) => setConfirmText(event.target.value)}
+            placeholder={expected}
+            className="mt-2 w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/20"
+          />
+          <p className="text-[11px] text-slate-400 mt-1">Must match exactly: <span className="font-mono">{expected}</span></p>
+        </div>
+        {error ? (
+          <div className="p-3 rounded-lg bg-rose-50 border border-rose-100 text-xs text-rose-700">{error}</div>
+        ) : null}
+      </div>
+    </ModalShell>
+  );
+}
+
+function AddScopeModal({ project, sites, environments, mutating, onClose, onSubmit }) {
+  const [siteId, setSiteId] = useState('');
+  const [environmentId, setEnvironmentId] = useState('');
+  const [error, setError] = useState(null);
+
+  const existingScopes = project.scopes ?? [];
+  const existingPair = (sId, eId) => existingScopes.some((scope) =>
+    scope.siteId === sId && scope.environmentId === eId,
+  );
+
+  const conflict = siteId && environmentId && existingPair(siteId, environmentId);
+  const canSubmit = !mutating && siteId && environmentId && !conflict;
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    setError(null);
+    try {
+      await onSubmit({ siteId, environmentId });
+    } catch (err) {
+      setError(err?.message ?? 'Failed to add scope.');
+    }
+  };
+
+  return (
+    <ModalShell
+      icon={Plus}
+      title="Add Scope"
+      description={`Pick a factory and environment to add to ${project.name}`}
+      onClose={mutating ? () => {} : onClose}
+      footer={
+        <>
+          <button
+            onClick={onClose}
+            disabled={mutating}
+            className="px-3 py-1.5 rounded-lg text-sm font-medium border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-60"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={submit}
+            disabled={!canSubmit}
+            className={`px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-2 ${
+              canSubmit
+                ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+            }`}
+          >
+            <Plus size={14} /> {mutating ? 'Adding...' : 'Add scope'}
+          </button>
+        </>
+      }
+    >
+      <div className="p-6 space-y-4">
+        <div>
+          <ModalLabel>Factory</ModalLabel>
+          <select
+            value={siteId}
+            onChange={(event) => setSiteId(event.target.value)}
+            className="mt-2 w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+          >
+            <option value="">Select a factory…</option>
+            {sites.map((site) => (
+              <option key={site.id} value={site.id}>
+                {site.siteName}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <ModalLabel>Environment</ModalLabel>
+          <select
+            value={environmentId}
+            onChange={(event) => setEnvironmentId(event.target.value)}
+            className="mt-2 w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+          >
+            <option value="">Select an environment…</option>
+            {environments.map((environment) => (
+              <option key={environment.id} value={environment.id}>
+                {environment.envName}
+              </option>
+            ))}
+          </select>
+        </div>
+        {conflict ? (
+          <div className="p-3 rounded-lg bg-amber-50 border border-amber-100 text-xs text-amber-700">
+            This factory + environment scope already exists.
+          </div>
+        ) : null}
+        {error ? (
+          <div className="p-3 rounded-lg bg-rose-50 border border-rose-100 text-xs text-rose-700">{error}</div>
+        ) : null}
+      </div>
+    </ModalShell>
   );
 }

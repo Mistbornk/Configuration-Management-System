@@ -9,4 +9,6 @@ public interface ProjectRepository extends JpaRepository<Project, UUID> {
     List<Project> findAllByOrderByProjectNameAsc();
 
     boolean existsByProjectCode(String projectCode);
+
+    boolean existsByProjectCodeAndIdNot(String projectCode, UUID id);
 }

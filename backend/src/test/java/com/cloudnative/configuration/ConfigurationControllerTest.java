@@ -4,10 +4,13 @@ import com.cloudnative.configuration.dto.ConfigurationCreateRequest;
 import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
 import com.cloudnative.configuration.dto.TemplateCreateRequest;
 import com.cloudnative.configuration.dto.TemplateUpdateRequest;
+import com.cloudnative.identity.security.AuthenticatedUser;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -273,24 +276,32 @@ class ConfigurationControllerTest {
     @Test
     void updatesTemplateFragment() throws Exception {
         configurationService.templates.add(configurationService.sampleTemplate());
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new AuthenticatedUser(UUID.randomUUID(), "template-editor"),
+                null
+        ));
 
-        mockMvc.perform(put("/api/templates/{id}", CONFIGURATION_ID)
-                        .contentType(APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "name": "db-prod.json",
-                                  "format": "json",
-                                  "rawContent": "{\\"db\\":{\\"timeout\\":\\"60s\\"}}",
-                                  "templateTypeId": "%s",
-                                  "status": "active"
-                                }
-                                """.formatted(TEMPLATE_TYPE_ID)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(CONFIGURATION_ID.toString()))
-                .andExpect(jsonPath("$.name").value("db-prod.json"))
-                .andExpect(jsonPath("$.format").value("json"))
-                .andExpect(jsonPath("$.status").value("active"))
-                .andExpect(jsonPath("$.parsedContent.db.timeout").value("60s"));
+        try {
+            mockMvc.perform(put("/api/templates/{id}", CONFIGURATION_ID)
+                            .contentType(APPLICATION_JSON)
+                            .content("""
+                                    {
+                                      "name": "db-prod.json",
+                                      "format": "json",
+                                      "rawContent": "{\\"db\\":{\\"timeout\\":\\"60s\\"}}",
+                                      "templateTypeId": "%s",
+                                      "status": "active"
+                                    }
+                                    """.formatted(TEMPLATE_TYPE_ID)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.id").value(CONFIGURATION_ID.toString()))
+                    .andExpect(jsonPath("$.name").value("db-prod.json"))
+                    .andExpect(jsonPath("$.format").value("json"))
+                    .andExpect(jsonPath("$.status").value("active"))
+                    .andExpect(jsonPath("$.parsedContent.db.timeout").value("60s"));
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     @Test
@@ -401,7 +412,7 @@ class ConfigurationControllerTest {
         }
 
         @Override
-        public Configuration updateTemplate(UUID id, TemplateUpdateRequest request) {
+        public Configuration updateTemplate(UUID id, TemplateUpdateRequest request, UUID actorId) {
             Configuration template = findTemplateById(id);
             template.updateTemplate(
                     request.name(),

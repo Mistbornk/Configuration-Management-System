@@ -5,6 +5,9 @@ import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
 import com.cloudnative.configuration.dto.TemplateCreateRequest;
 import com.cloudnative.configuration.dto.TemplateUpdateRequest;
 import com.cloudnative.project.ProjectConfigurationSourceRepository;
+import com.cloudnative.versioning.ChangeSession;
+import com.cloudnative.versioning.ChangeSessionType;
+import com.cloudnative.versioning.VersionHistoryService;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -36,6 +39,9 @@ class JpaConfigurationServiceTest {
     @Mock
     private ProjectConfigurationSourceRepository projectConfigurationSourceRepository;
 
+    @Mock
+    private VersionHistoryService versionHistoryService;
+
     private static final UUID TEMPLATE_TYPE_ID = UUID.fromString("772d56f8-e28b-4a5a-8c1c-35c6dfc5180a");
 
     private final ConfigurationContentParser configurationContentParser =
@@ -46,7 +52,8 @@ class JpaConfigurationServiceTest {
                 configurationRepository,
                 configurationContentParser,
                 templateTypeRepository,
-                projectConfigurationSourceRepository
+                projectConfigurationSourceRepository,
+                versionHistoryService
         );
     }
 
@@ -228,9 +235,13 @@ class JpaConfigurationServiceTest {
         TemplateType nextType = new TemplateType("login", "Login", "Login configuration");
         UUID nextTypeId = UUID.randomUUID();
 
+        UUID actorId = UUID.randomUUID();
+
         when(configurationRepository.findByIdAndKind(id, ConfigurationKind.template))
                 .thenReturn(Optional.of(template));
         when(templateTypeRepository.findById(nextTypeId)).thenReturn(Optional.of(nextType));
+        when(versionHistoryService.createSession(any(), any(), any(), any(), any()))
+                .thenReturn(new ChangeSession(ChangeSessionType.direct, actorId, null, "Template: login-prod.json", null));
 
         Configuration updated = service().updateTemplate(id, new TemplateUpdateRequest(
                 "login-prod.json",
@@ -238,13 +249,15 @@ class JpaConfigurationServiceTest {
                 "{\"login\":{\"timeout\":\"60s\"}}",
                 nextTypeId,
                 ConfigurationStatus.active
-        ));
+        ), actorId);
 
         assertThat(updated.getName()).isEqualTo("login-prod.json");
         assertThat(updated.getFormat()).isEqualTo(ConfigurationFormat.json);
         assertThat(updated.getTemplateType().getCode()).isEqualTo("login");
         assertThat(updated.getStatus()).isEqualTo(ConfigurationStatus.active);
         assertThat(updated.getParsedContent().path("login").path("timeout").asText()).isEqualTo("60s");
+        assertThat(updated.getVersion()).isEqualTo(2);
+        verify(versionHistoryService).recordTemplateSnapshot(any(), any(), any(), any(), any(), any());
     }
 
     @Test

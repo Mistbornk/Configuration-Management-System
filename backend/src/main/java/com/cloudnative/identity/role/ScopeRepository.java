@@ -36,4 +36,8 @@ public interface ScopeRepository extends JpaRepository<Scope, UUID> {
             @Param("scopeId") UUID scopeId,
             @Param("projectId") UUID projectId
     );
+
+    void deleteByProjectId(UUID projectId);
+
+    boolean existsByProjectIdAndSiteIdAndEnvironmentId(UUID projectId, UUID siteId, UUID environmentId);
 }
