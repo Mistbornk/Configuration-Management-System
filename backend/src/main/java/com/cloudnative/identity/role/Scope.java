@@ -37,6 +37,12 @@ public class Scope {
         this.projectId = projectId;
     }
 
+    public Scope(UUID projectId, Site site, Environment environment) {
+        this.projectId = projectId;
+        this.site = site;
+        this.environment = environment;
+    }
+
     public UUID getId() {
         return id;
     }

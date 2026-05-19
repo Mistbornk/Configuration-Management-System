@@ -8,17 +8,24 @@ import com.cloudnative.configuration.TemplateType;
 import com.cloudnative.configuration.TemplateTypeRepository;
 import com.cloudnative.configuration.dto.TemplateImpactResponse;
 import com.cloudnative.configuration.dto.TemplateTypeResponse;
+import com.cloudnative.identity.role.Environment;
+import com.cloudnative.identity.role.EnvironmentRepository;
 import com.cloudnative.identity.role.Project;
 import com.cloudnative.identity.role.ProjectRepository;
 import com.cloudnative.identity.role.Scope;
 import com.cloudnative.identity.role.ScopeRepository;
+import com.cloudnative.identity.role.Site;
+import com.cloudnative.identity.role.SiteRepository;
 import com.cloudnative.project.dto.ProjectConfigSectionResponse;
 import com.cloudnative.project.dto.ProjectCreateRequest;
 import com.cloudnative.project.dto.ProjectResponse;
 import com.cloudnative.project.dto.ProjectScopeConfigResponse;
 import com.cloudnative.project.dto.ProjectScopeResponse;
+import com.cloudnative.project.dto.ProjectCloneRequest;
+import com.cloudnative.project.dto.ProjectScopeCreateRequest;
 import com.cloudnative.project.dto.ProjectTemplateSelectionRequest;
 import com.cloudnative.project.dto.ProjectTemplateSelectionResponse;
+import com.cloudnative.project.dto.ProjectUpdateRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +52,8 @@ public class ProjectCompositionService {
     private final TemplateTypeRepository templateTypeRepository;
     private final ProjectConfigurationSourceRepository sourceRepository;
     private final ScopeRepository scopeRepository;
+    private final SiteRepository siteRepository;
+    private final EnvironmentRepository environmentRepository;
     private final TemplateKeyPathExtractor keyPathExtractor;
     private final JdbcTemplate jdbcTemplate;
 
@@ -54,6 +63,8 @@ public class ProjectCompositionService {
             TemplateTypeRepository templateTypeRepository,
             ProjectConfigurationSourceRepository sourceRepository,
             ScopeRepository scopeRepository,
+            SiteRepository siteRepository,
+            EnvironmentRepository environmentRepository,
             TemplateKeyPathExtractor keyPathExtractor,
             JdbcTemplate jdbcTemplate
     ) {
@@ -62,6 +73,8 @@ public class ProjectCompositionService {
         this.templateTypeRepository = templateTypeRepository;
         this.sourceRepository = sourceRepository;
         this.scopeRepository = scopeRepository;
+        this.siteRepository = siteRepository;
+        this.environmentRepository = environmentRepository;
         this.keyPathExtractor = keyPathExtractor;
         this.jdbcTemplate = jdbcTemplate;
     }
@@ -169,6 +182,122 @@ public class ProjectCompositionService {
         Scope defaultScope = scopeRepository.save(new Scope(project.getId()));
         replaceTemplateSelections(project.getId(), defaultScope.getId(), request.templateSelections());
         return toResponse(project);
+    }
+
+    @Transactional
+    public ProjectResponse update(UUID projectId, ProjectUpdateRequest request) {
+        Project project = findProject(projectId);
+
+        String trimmedCode = request.projectCode() == null ? null : request.projectCode().trim();
+        String trimmedName = request.projectName() == null ? null : request.projectName().trim();
+
+        if (trimmedCode != null) {
+            if (trimmedCode.isEmpty()) {
+                throw new ResponseStatusException(BAD_REQUEST, "projectCode must not be blank");
+            }
+            if (projectRepository.existsByProjectCodeAndIdNot(trimmedCode, projectId)) {
+                throw new ResponseStatusException(CONFLICT, "Project code already exists");
+            }
+        }
+
+        if (trimmedName != null && trimmedName.isEmpty()) {
+            throw new ResponseStatusException(BAD_REQUEST, "projectName must not be blank");
+        }
+
+        project.rename(trimmedCode, trimmedName);
+        return toResponse(project);
+    }
+
+    @Transactional
+    public ProjectResponse cloneProject(UUID sourceProjectId, ProjectCloneRequest request) {
+        String code = request.projectCode().trim();
+        String name = request.projectName().trim();
+
+        if (projectRepository.existsByProjectCode(code)) {
+            throw new ResponseStatusException(CONFLICT, "Project code already exists");
+        }
+
+        findProject(sourceProjectId);
+        Scope pickedSourceScope = scopeRepository.findByIdAndProjectIdWithSiteAndEnvironment(
+                request.sourceScopeId(), sourceProjectId
+        ).orElseThrow(() -> new ResponseStatusException(BAD_REQUEST, "sourceScopeId does not belong to source project"));
+
+        validateTemplateSelections(request.templateSelections());
+
+        Project newProject = projectRepository.save(new Project(code, name));
+        Scope newDefaultScope = scopeRepository.save(new Scope(newProject.getId()));
+        replaceTemplateSelections(newProject.getId(), newDefaultScope.getId(), request.templateSelections());
+
+        List<Scope> sourceScopes = scopeRepository.findByProjectIdWithSiteAndEnvironment(sourceProjectId);
+        for (Scope sourceScope : sourceScopes) {
+            if (sourceScope.getSite() == null && sourceScope.getEnvironment() == null) {
+                continue;
+            }
+
+            Scope newScope = scopeRepository.save(
+                    new Scope(newProject.getId(), sourceScope.getSite(), sourceScope.getEnvironment())
+            );
+
+            List<UUID> templateIds;
+            if (sourceScope.getId().equals(pickedSourceScope.getId())) {
+                templateIds = request.templateSelections();
+            } else {
+                templateIds = sourceRepository.findByScopeIdAndEnabledTrueOrderByPriorityAsc(sourceScope.getId())
+                        .stream()
+                        .map(ProjectConfigurationSource::getTemplateConfigId)
+                        .toList();
+            }
+
+            if (!templateIds.isEmpty()) {
+                replaceTemplateSelections(newProject.getId(), newScope.getId(), templateIds);
+            }
+        }
+
+        return toResponse(newProject);
+    }
+
+    @Transactional
+    public ProjectResponse addScope(UUID projectId, ProjectScopeCreateRequest request) {
+        Project project = findProject(projectId);
+
+        Site site = siteRepository.findById(request.siteId())
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Site not found"));
+        Environment environment = environmentRepository.findById(request.environmentId())
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Environment not found"));
+
+        if (scopeRepository.existsByProjectIdAndSiteIdAndEnvironmentId(projectId, site.getId(), environment.getId())) {
+            throw new ResponseStatusException(CONFLICT, "Scope for that factory and environment already exists");
+        }
+
+        scopeRepository.save(new Scope(projectId, site, environment));
+        return toResponse(project);
+    }
+
+    @Transactional
+    public ProjectResponse removeScope(UUID projectId, UUID scopeId) {
+        Project project = findProject(projectId);
+        Scope scope = scopeRepository.findByIdAndProjectIdWithSiteAndEnvironment(scopeId, projectId)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Project scope not found"));
+
+        if (scope.getSite() == null && scope.getEnvironment() == null) {
+            throw new ResponseStatusException(BAD_REQUEST, "Default project scope cannot be removed");
+        }
+
+        sourceRepository.deleteByScopeId(scopeId);
+        scopeRepository.delete(scope);
+        return toResponse(project);
+    }
+
+    @Transactional
+    public void delete(UUID projectId) {
+        Project project = findProject(projectId);
+
+        jdbcTemplate.update("DELETE FROM rendered_configs WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM configuration_overrides WHERE project_id = ?", projectId);
+        jdbcTemplate.update("DELETE FROM user_roles WHERE project_id = ?", projectId);
+        sourceRepository.deleteByProjectId(projectId);
+        scopeRepository.deleteByProjectId(projectId);
+        projectRepository.delete(project);
     }
 
     @Transactional

@@ -8,10 +8,12 @@ import com.cloudnative.configuration.ConfigurationStatus;
 import com.cloudnative.configuration.TemplateKeyPathExtractor;
 import com.cloudnative.configuration.TemplateType;
 import com.cloudnative.configuration.TemplateTypeRepository;
+import com.cloudnative.identity.role.EnvironmentRepository;
 import com.cloudnative.identity.role.Project;
 import com.cloudnative.identity.role.ProjectRepository;
 import com.cloudnative.identity.role.Scope;
 import com.cloudnative.identity.role.ScopeRepository;
+import com.cloudnative.identity.role.SiteRepository;
 import com.cloudnative.project.dto.ProjectCreateRequest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -57,6 +59,12 @@ class ProjectCompositionServiceTest {
 
     @Mock
     private ScopeRepository scopeRepository;
+
+    @Mock
+    private SiteRepository siteRepository;
+
+    @Mock
+    private EnvironmentRepository environmentRepository;
 
     @Mock
     private JdbcTemplate jdbcTemplate;
@@ -123,6 +131,8 @@ class ProjectCompositionServiceTest {
                 templateTypeRepository,
                 sourceRepository,
                 scopeRepository,
+                siteRepository,
+                environmentRepository,
                 new TemplateKeyPathExtractor(),
                 jdbcTemplate
         );
