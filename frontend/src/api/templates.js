@@ -42,6 +42,16 @@ export async function deleteTemplate(id, token) {
   });
 }
 
+export async function fetchTemplateImpact(id, token) {
+  return httpRequest(`/api/templates/${id}/impact`, {
+    method: 'GET',
+    token,
+    headers: {
+      Accept: 'application/json',
+    },
+  });
+}
+
 export function normalizeTemplate(template) {
   const keys = Array.isArray(template.keyPaths)
     ? template.keyPaths.map((key) => ({ key, defaultValue: lookupValue(template.parsedContent, key), overridable: true }))

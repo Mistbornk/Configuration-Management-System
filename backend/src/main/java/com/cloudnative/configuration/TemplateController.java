@@ -1,8 +1,10 @@
 package com.cloudnative.configuration;
 
 import com.cloudnative.configuration.dto.TemplateCreateRequest;
+import com.cloudnative.configuration.dto.TemplateImpactResponse;
 import com.cloudnative.configuration.dto.TemplateResponse;
 import com.cloudnative.configuration.dto.TemplateUpdateRequest;
+import com.cloudnative.project.ProjectCompositionService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -23,13 +25,16 @@ import java.util.UUID;
 public class TemplateController {
     private final ConfigurationService configurationService;
     private final TemplateMetadataService templateMetadataService;
+    private final ProjectCompositionService projectCompositionService;
 
     public TemplateController(
             ConfigurationService configurationService,
-            TemplateMetadataService templateMetadataService
+            TemplateMetadataService templateMetadataService,
+            ProjectCompositionService projectCompositionService
     ) {
         this.configurationService = configurationService;
         this.templateMetadataService = templateMetadataService;
+        this.projectCompositionService = projectCompositionService;
     }
 
     @PostMapping
@@ -48,6 +53,11 @@ public class TemplateController {
     @GetMapping("/{id}")
     public TemplateResponse findById(@PathVariable UUID id) {
         return templateMetadataService.describe(configurationService.findTemplateById(id));
+    }
+
+    @GetMapping("/{id}/impact")
+    public List<TemplateImpactResponse> findImpact(@PathVariable UUID id) {
+        return projectCompositionService.findTemplateImpact(id);
     }
 
     @PutMapping("/{id}")

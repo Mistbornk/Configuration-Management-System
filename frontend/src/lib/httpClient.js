@@ -1,4 +1,5 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:8080';
+const AUTH_SESSION_STORAGE_KEY = 'cloud_native_auth_session_v1';
 
 export class HttpError extends Error {
   constructor(status, message, payload) {
@@ -15,6 +16,47 @@ function buildUrl(path) {
   }
 
   return `${API_BASE_URL}${path}`;
+}
+
+function normalizeToken(token) {
+  if (!token) {
+    return null;
+  }
+
+  const raw = typeof token === 'string'
+    ? token
+    : typeof token === 'object' && token !== null && typeof token.token === 'string'
+      ? token.token
+      : null;
+
+  if (!raw) {
+    return null;
+  }
+
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  return trimmed.startsWith('Bearer ') ? trimmed.slice(7).trim() : trimmed;
+}
+
+function readStoredSessionToken() {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return null;
+  }
+
+  try {
+    const raw = window.localStorage.getItem(AUTH_SESSION_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+
+    const parsed = JSON.parse(raw);
+    return normalizeToken(parsed?.token);
+  } catch {
+    return null;
+  }
 }
 
 async function parseResponseBody(response) {
@@ -34,8 +76,10 @@ export async function httpRequest(path, options = {}) {
   const { method = 'GET', body, token, headers = {} } = options;
   const requestHeaders = { ...headers };
 
-  if (token) {
-    requestHeaders.Authorization = `Bearer ${token}`;
+  const hasTokenOption = Object.prototype.hasOwnProperty.call(options, 'token');
+  const resolvedToken = normalizeToken(token) ?? (hasTokenOption ? readStoredSessionToken() : null);
+  if (resolvedToken) {
+    requestHeaders.Authorization = `Bearer ${resolvedToken}`;
   }
 
   if (body !== undefined && body !== null) {

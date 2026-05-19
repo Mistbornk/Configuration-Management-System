@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -56,6 +57,9 @@ class ProjectCompositionServiceTest {
 
     @Mock
     private ScopeRepository scopeRepository;
+
+    @Mock
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void createsProjectWithOneTemplatePerType() {
@@ -119,7 +123,8 @@ class ProjectCompositionServiceTest {
                 templateTypeRepository,
                 sourceRepository,
                 scopeRepository,
-                new TemplateKeyPathExtractor()
+                new TemplateKeyPathExtractor(),
+                jdbcTemplate
         );
     }
 
