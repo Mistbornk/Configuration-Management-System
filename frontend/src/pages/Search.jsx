@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Database,
@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Badge, Card, SectionHeader } from '../components/ui/index.js';
 import { auditSessions } from '../data/audits.js';
-import { changeRequestRows } from '../data/changeRequests.js';
+import { fetchChangeRequests } from '../api/changeRequests.js';
 import { templateRows } from '../data/templates.js';
 import { badgeVariant } from '../lib/badgeVariant.js';
 import { formatConfigContent, formatParsedContent } from '../lib/formatConfigContent.js';
@@ -43,6 +43,7 @@ export function Search({
   projects = [],
   templates = templateRows,
   templateTypes = [],
+  token,
 }) {
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState(SEARCH_MODES.GLOBAL);
@@ -51,10 +52,25 @@ export function Search({
   const [searchScope, setSearchScope] = useState(() => scope ?? getDefaultScope(projects));
   const [selectedFile, setSelectedFile] = useState(null);
   const [diffSelections, setDiffSelections] = useState([]);
+  const [changeRequests, setChangeRequests] = useState([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchChangeRequests(token)
+      .then((rows) => {
+        if (!cancelled) setChangeRequests(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setChangeRequests([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
 
   const records = useMemo(
-    () => buildSearchRecords({ configs, projects, templates }),
-    [configs, projects, templates],
+    () => buildSearchRecords({ configs, projects, templates, changeRequests }),
+    [configs, projects, templates, changeRequests],
   );
   const templateTypeOptions = useMemo(
     () => buildTemplateTypeOptions(templateTypes, templates),
@@ -647,7 +663,7 @@ function DiffPane({ side, rows }) {
   );
 }
 
-function buildSearchRecords({ configs, projects, templates }) {
+function buildSearchRecords({ configs, projects, templates, changeRequests = [] }) {
   const configRecords = configs.map((config) => ({
     id: `config-${config.id}`,
     type: 'Configurations',
@@ -697,19 +713,17 @@ function buildSearchRecords({ configs, projects, templates }) {
     env: project.environments[0],
   }));
 
-  const requestRecords = changeRequestRows.map((request) => {
-    const [project, site, env] = parseScope(request.scope);
-    return {
-      id: `request-${request.id}`,
-      type: 'Change Requests',
-      title: `${request.id} · ${request.title}`,
-      description: `${request.summary} Linked configs: ${request.linkedConfigs.join(', ')}.`,
-      status: request.status,
-      project,
-      site,
-      env,
-    };
-  });
+  const requestRecords = changeRequests.map((request) => ({
+    id: `request-${request.id}`,
+    type: 'Change Requests',
+    title: request.title,
+    description: `${request.targetKind} change request · status ${request.status}. `
+      + `Target: ${request.targetLabel}. Submitted by ${request.requesterName ?? 'unknown'}.`,
+    status: request.status,
+    project: null,
+    site: null,
+    env: null,
+  }));
 
   const auditRecords = auditSessions.map((session) => {
     const firstChange = session.changes[0] ?? {};
@@ -899,11 +913,6 @@ function getDefaultScope(projects) {
     site: project.sites[0] ?? '',
     env: project.environments[0] ?? '',
   };
-}
-
-function parseScope(scope) {
-  const parts = scope.split('/').map((part) => part.trim());
-  return [parts[0], parts[1], parts[2]];
 }
 
 function inferBackendProject(config) {

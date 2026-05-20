@@ -294,8 +294,17 @@ export function Projects({
         actions={
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setShowClone(true)}
-              className="px-4 py-2 rounded-lg text-sm font-medium border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 shadow-sm flex items-center gap-2"
+              onClick={() => {
+                if (!canCreateProject) return;
+                setShowClone(true);
+              }}
+              disabled={!canCreateProject}
+              title={canCreateProject ? 'Clone an existing project.' : 'Writer or admin role is required.'}
+              className={`px-4 py-2 rounded-lg text-sm font-medium border shadow-sm flex items-center gap-2 ${
+                canCreateProject
+                  ? 'border-slate-200 text-slate-700 bg-white hover:bg-slate-50'
+                  : 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+              }`}
             >
               <Sparkles size={16} /> Clone Project
             </button>
@@ -349,7 +358,7 @@ export function Projects({
                 </div>
               </div>
             ) : null}
-            {!listCollapsed && pickerLevel !== 'project' && selectedProject?.id && onAddProjectScope ? (
+            {!listCollapsed && pickerLevel !== 'project' && selectedProject?.id && onAddProjectScope && canCreateProject ? (
               <button
                 onClick={() => setShowAddScope(true)}
                 title="Add factory + environment scope"
@@ -362,7 +371,7 @@ export function Projects({
               onClick={() => setListCollapsed(!listCollapsed)}
               title={listCollapsed ? 'Expand list' : 'Collapse list'}
               className={`p-1.5 rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors ${
-                pickerLevel !== 'project' && selectedProject?.id && onAddProjectScope ? '' : 'ml-auto'
+                pickerLevel !== 'project' && selectedProject?.id && onAddProjectScope && canCreateProject ? '' : 'ml-auto'
               }`}
             >
               {listCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
@@ -448,7 +457,7 @@ export function Projects({
           />
         ) : null}
 
-        {showClone ? (
+        {showClone && canCreateProject ? (
           <CloneProjectModal
             projects={projects}
             initialProjectName={selectedProject?.name}
@@ -484,7 +493,7 @@ export function Projects({
           />
         ) : null}
 
-        {editingProject && onUpdateProject ? (
+        {editingProject && onUpdateProject && canCreateProject ? (
           <EditProjectModal
             project={editingProject}
             existingProjects={projects}
@@ -499,7 +508,7 @@ export function Projects({
           />
         ) : null}
 
-        {editingTemplatesFor && onUpdateProjectTemplates ? (
+        {editingTemplatesFor && onUpdateProjectTemplates && canCreateProject ? (
           <EditTemplatesModal
             project={editingTemplatesFor}
             templates={templates}
@@ -511,7 +520,7 @@ export function Projects({
           />
         ) : null}
 
-        {deletingProject && onDeleteProject ? (
+        {deletingProject && onDeleteProject && canCreateProject ? (
           <ConfirmDeleteProjectModal
             project={deletingProject}
             onClose={() => setDeletingProject(null)}
@@ -528,7 +537,7 @@ export function Projects({
           />
         ) : null}
 
-        {deletingScope && onRemoveProjectScope && selectedProject ? (
+        {deletingScope && onRemoveProjectScope && selectedProject && canCreateProject ? (
           <ConfirmDeleteScopeModal
             scope={deletingScope}
             onClose={scopeMutating ? () => {} : () => setDeletingScope(null)}
@@ -547,7 +556,7 @@ export function Projects({
           />
         ) : null}
 
-        {showAddScope && selectedProject && onAddProjectScope ? (
+        {showAddScope && selectedProject && onAddProjectScope && canCreateProject ? (
           <AddScopeModal
             project={selectedProject}
             sites={sites}

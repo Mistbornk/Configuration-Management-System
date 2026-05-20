@@ -132,30 +132,29 @@ class JpaConfigurationServiceTest {
     void findAllAndFindTemplatesUseKindFilters() {
         when(configurationRepository.findByKindOrderByUpdatedAtDesc(ConfigurationKind.configuration))
                 .thenReturn(List.of());
-        when(configurationRepository.findByKindOrderByUpdatedAtDesc(ConfigurationKind.template))
+        when(configurationRepository.findByKindAndDeletedAtIsNullOrderByUpdatedAtDesc(ConfigurationKind.template))
                 .thenReturn(List.of());
 
         JpaConfigurationService configurationService = service();
         configurationService.findAll();
         configurationService.findTemplates();
 
-        ArgumentCaptor<ConfigurationKind> kindCaptor = ArgumentCaptor.forClass(ConfigurationKind.class);
-        verify(configurationRepository, times(2)).findByKindOrderByUpdatedAtDesc(kindCaptor.capture());
-        assertThat(kindCaptor.getAllValues())
-                .containsExactly(ConfigurationKind.configuration, ConfigurationKind.template);
+        verify(configurationRepository).findByKindOrderByUpdatedAtDesc(ConfigurationKind.configuration);
+        verify(configurationRepository)
+                .findByKindAndDeletedAtIsNullOrderByUpdatedAtDesc(ConfigurationKind.template);
     }
 
     @Test
     void findTemplateByIdUsesTemplateKind() {
         UUID id = UUID.randomUUID();
-        when(configurationRepository.findByIdAndKind(id, ConfigurationKind.template))
+        when(configurationRepository.findByIdAndKindAndDeletedAtIsNull(id, ConfigurationKind.template))
                 .thenReturn(java.util.Optional.empty());
 
         assertThatThrownBy(() -> service().findTemplateById(id))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("Template not found");
 
-        verify(configurationRepository).findByIdAndKind(id, ConfigurationKind.template);
+        verify(configurationRepository).findByIdAndKindAndDeletedAtIsNull(id, ConfigurationKind.template);
     }
 
     @Test
@@ -237,19 +236,18 @@ class JpaConfigurationServiceTest {
 
         UUID actorId = UUID.randomUUID();
 
-        when(configurationRepository.findByIdAndKind(id, ConfigurationKind.template))
+        when(configurationRepository.findByIdAndKindAndDeletedAtIsNull(id, ConfigurationKind.template))
                 .thenReturn(Optional.of(template));
         when(templateTypeRepository.findById(nextTypeId)).thenReturn(Optional.of(nextType));
-        when(versionHistoryService.createSession(any(), any(), any(), any(), any()))
-                .thenReturn(new ChangeSession(ChangeSessionType.direct, actorId, null, "Template: login-prod.json", null));
 
-        Configuration updated = service().updateTemplate(id, new TemplateUpdateRequest(
+        UUID sessionId = UUID.randomUUID();
+        Configuration updated = service().applyTemplateUpdate(id, new TemplateUpdateRequest(
                 "login-prod.json",
                 ConfigurationFormat.json,
                 "{\"login\":{\"timeout\":\"60s\"}}",
                 nextTypeId,
                 ConfigurationStatus.active
-        ), actorId);
+        ), actorId, sessionId);
 
         assertThat(updated.getName()).isEqualTo("login-prod.json");
         assertThat(updated.getFormat()).isEqualTo(ConfigurationFormat.json);
@@ -274,11 +272,11 @@ class JpaConfigurationServiceTest {
                 null
         );
 
-        when(configurationRepository.findByIdAndKind(id, ConfigurationKind.template))
+        when(configurationRepository.findByIdAndKindAndDeletedAtIsNull(id, ConfigurationKind.template))
                 .thenReturn(Optional.of(template));
         when(projectConfigurationSourceRepository.existsByTemplateConfigId(id)).thenReturn(true);
 
-        assertThatThrownBy(() -> service().deleteTemplate(id))
+        assertThatThrownBy(() -> service().applyTemplateDelete(id, UUID.randomUUID(), UUID.randomUUID()))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("Template is used by one or more projects");
     }

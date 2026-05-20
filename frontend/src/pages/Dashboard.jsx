@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -8,7 +9,7 @@ import {
 } from 'lucide-react';
 import { Badge, Card, SectionHeader } from '../components/ui/index.js';
 import { badgeVariant } from '../lib/badgeVariant.js';
-import { changeRequestRows } from '../data/changeRequests.js';
+import { fetchChangeRequests } from '../api/changeRequests.js';
 import { PAGES } from '../data/navigation.js';
 
 const STATS = [
@@ -42,7 +43,30 @@ const toneDot = {
   red: 'bg-rose-500',
 };
 
-export function Dashboard({ onNavigate, onOpenRequests }) {
+function formatDate(iso) {
+  if (!iso) return '';
+  const [date, time = ''] = String(iso).split('T');
+  return `${date} ${time.slice(0, 5)}`.trim();
+}
+
+export function Dashboard({ onNavigate, onOpenRequests, token }) {
+  const [recentRequests, setRecentRequests] = useState([]);
+  const [requestsError, setRequestsError] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchChangeRequests(token)
+      .then((rows) => {
+        if (!cancelled) setRecentRequests(rows.slice(0, 6));
+      })
+      .catch((error) => {
+        if (!cancelled) setRequestsError(error.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
   return (
     <div className="space-y-6">
       <SectionHeader
@@ -83,27 +107,45 @@ export function Dashboard({ onNavigate, onOpenRequests }) {
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-slate-500 text-left">
               <tr>
-                <th className="px-5 py-3 font-medium">Request ID</th>
+                <th className="px-5 py-3 font-medium">Request</th>
                 <th className="px-5 py-3 font-medium">Title</th>
-                <th className="px-5 py-3 font-medium">Scope</th>
-                <th className="px-5 py-3 font-medium">Risk</th>
+                <th className="px-5 py-3 font-medium">Target</th>
+                <th className="px-5 py-3 font-medium">Submitted</th>
                 <th className="px-5 py-3 font-medium">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-600">
-              {changeRequestRows.map((row) => (
-                <tr key={row.id} className="hover:bg-slate-50 cursor-pointer">
-                  <td className="px-5 py-3 font-mono text-xs">{row.id}</td>
-                  <td className="px-5 py-3 font-medium text-slate-900">{row.title}</td>
-                  <td className="px-5 py-3 text-xs">{row.scope}</td>
-                  <td className="px-5 py-3">
-                    <Badge variant={badgeVariant(row.risk)}>{row.risk}</Badge>
-                  </td>
-                  <td className="px-5 py-3">
-                    <Badge variant={badgeVariant(row.status)}>{row.status}</Badge>
+              {requestsError ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-8 text-center text-xs text-rose-600">
+                    Failed to load change requests: {requestsError}
                   </td>
                 </tr>
-              ))}
+              ) : recentRequests.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-8 text-center text-xs text-slate-400">
+                    No change requests yet.
+                  </td>
+                </tr>
+              ) : (
+                recentRequests.map((row) => (
+                  <tr
+                    key={row.id}
+                    onClick={() => onNavigate(PAGES.REQUESTS)}
+                    className="hover:bg-slate-50 cursor-pointer"
+                  >
+                    <td className="px-5 py-3 font-mono text-xs">{row.id.slice(0, 8)}</td>
+                    <td className="px-5 py-3 font-medium text-slate-900">{row.title}</td>
+                    <td className="px-5 py-3 text-xs">{row.targetLabel}</td>
+                    <td className="px-5 py-3 text-xs text-slate-400">
+                      {formatDate(row.createdAt)}
+                    </td>
+                    <td className="px-5 py-3">
+                      <Badge variant={badgeVariant(row.status)}>{row.status}</Badge>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </Card>

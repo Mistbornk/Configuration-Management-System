@@ -2,8 +2,6 @@ package com.cloudnative.project;
 
 import com.cloudnative.identity.role.ScopeRepository;
 import com.cloudnative.project.dto.OverrideResponse;
-import com.cloudnative.project.dto.OverrideUpsertRequest;
-import com.cloudnative.versioning.ChangeSessionType;
 import com.cloudnative.versioning.VersionHistoryService;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
@@ -41,95 +39,65 @@ public class OverrideService {
                 .toList();
     }
 
+    /**
+     * Reads the value currently stored at a scope for a key. Used to compute the
+     * "before" side of a change-request diff.
+     */
+    @Transactional(readOnly = true)
+    public OverrideState currentState(UUID projectId, UUID scopeId, String configKey) {
+        return overrideRepository.findByProjectIdAndScopeIdAndConfigKey(projectId, scopeId, configKey)
+                .map(override -> new OverrideState(override.getValue(), override.isDeleted()))
+                .orElse(new OverrideState(null, false));
+    }
+
+    /**
+     * Applies one override change under an already-created change session (a
+     * change request being approved) and records it to version history.
+     */
     @Transactional
-    public OverrideResponse upsert(
+    public void applyChange(
+            UUID sessionId,
             UUID projectId,
             UUID scopeId,
             String configKey,
-            OverrideUpsertRequest request,
+            JsonNode value,
+            boolean deleted,
             UUID actorId
     ) {
         validateScope(projectId, scopeId);
 
         Optional<ConfigurationOverride> existing =
                 overrideRepository.findByProjectIdAndScopeIdAndConfigKey(projectId, scopeId, configKey);
-
         JsonNode beforeValue = existing.map(ConfigurationOverride::getValue).orElse(null);
         boolean beforeDeleted = existing.map(ConfigurationOverride::isDeleted).orElse(false);
 
-        ConfigurationOverride override;
-        if (existing.isPresent()) {
-            override = existing.get();
-            override.setValue(request.value());
+        if (deleted) {
+            existing.ifPresent(ConfigurationOverride::markDeleted);
+        } else if (existing.isPresent()) {
+            existing.get().setValue(value);
         } else {
-            override = overrideRepository.save(
-                    new ConfigurationOverride(projectId, scopeId, configKey, request.value(), actorId));
+            overrideRepository.save(
+                    new ConfigurationOverride(projectId, scopeId, configKey, value, actorId));
         }
 
-        var session = versionHistoryService.createSession(
-                ChangeSessionType.direct,
-                actorId,
-                null,
-                "Override: " + configKey,
-                request.notes()
-        );
-
         versionHistoryService.recordOverrideChange(
-                session.getId(),
+                sessionId,
                 projectId,
                 scopeId,
                 configKey,
                 beforeValue,
-                request.value(),
+                deleted ? null : value,
                 beforeDeleted,
-                false
+                deleted
         );
-
-        return OverrideResponse.from(override);
     }
 
-    @Transactional
-    public OverrideResponse delete(
-            UUID projectId,
-            UUID scopeId,
-            String configKey,
-            String notes,
-            UUID actorId
-    ) {
-        validateScope(projectId, scopeId);
-
-        ConfigurationOverride override =
-                overrideRepository.findByProjectIdAndScopeIdAndConfigKey(projectId, scopeId, configKey)
-                        .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Override not found"));
-
-        JsonNode beforeValue = override.getValue();
-        override.markDeleted();
-
-        var session = versionHistoryService.createSession(
-                ChangeSessionType.direct,
-                actorId,
-                null,
-                "Delete override: " + configKey,
-                notes
-        );
-
-        versionHistoryService.recordOverrideChange(
-                session.getId(),
-                projectId,
-                scopeId,
-                configKey,
-                beforeValue,
-                null,
-                false,
-                true
-        );
-
-        return OverrideResponse.from(override);
-    }
-
-    private void validateScope(UUID projectId, UUID scopeId) {
+    public void validateScope(UUID projectId, UUID scopeId) {
         if (!scopeRepository.existsByIdAndProjectId(scopeId, projectId)) {
             throw new ResponseStatusException(NOT_FOUND, "Project scope not found");
         }
+    }
+
+    public record OverrideState(JsonNode value, boolean deleted) {
     }
 }
