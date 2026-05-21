@@ -37,7 +37,7 @@ public class ChangeRequestController {
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @Valid @RequestBody ChangeRequestCreateRequest request
     ) {
-        UUID requesterId = roleGuard.requireWriterOrAdmin(authenticatedUser);
+        UUID requesterId = roleGuard.requireWriterOrAdminFor(authenticatedUser, request.projectId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(changeRequestService.open(request, requesterId));
     }
@@ -58,7 +58,9 @@ public class ChangeRequestController {
             @PathVariable UUID id,
             @RequestBody(required = false) DecisionRequest request
     ) {
-        UUID approverId = roleGuard.requireApproverOrAdmin(authenticatedUser);
+        roleGuard.requireAuthenticated(authenticatedUser);
+        UUID projectId = changeRequestService.findProjectId(id);
+        UUID approverId = roleGuard.requireApproverOrAdminFor(authenticatedUser, projectId);
         return changeRequestService.approve(id, approverId, request == null ? null : request.notes());
     }
 
@@ -68,7 +70,9 @@ public class ChangeRequestController {
             @PathVariable UUID id,
             @RequestBody(required = false) DecisionRequest request
     ) {
-        UUID approverId = roleGuard.requireApproverOrAdmin(authenticatedUser);
+        roleGuard.requireAuthenticated(authenticatedUser);
+        UUID projectId = changeRequestService.findProjectId(id);
+        UUID approverId = roleGuard.requireApproverOrAdminFor(authenticatedUser, projectId);
         return changeRequestService.reject(id, approverId, request == null ? null : request.notes());
     }
 
@@ -78,7 +82,9 @@ public class ChangeRequestController {
             @PathVariable UUID id,
             @Valid @RequestBody CommentCreateRequest request
     ) {
-        UUID authorId = roleGuard.requireWriterOrAdmin(authenticatedUser);
+        roleGuard.requireAuthenticated(authenticatedUser);
+        UUID projectId = changeRequestService.findProjectId(id);
+        UUID authorId = roleGuard.requireWriterOrAdminFor(authenticatedUser, projectId);
         return changeRequestService.comment(id, authorId, request.body());
     }
 }

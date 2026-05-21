@@ -223,6 +223,13 @@ public class VersionHistoryService {
         return overrideSessionDetail(session, actorName);
     }
 
+    @Transactional(readOnly = true)
+    public Set<UUID> findSessionProjectIds(UUID sessionId) {
+        return overrideHistoryRepository.findBySessionId(sessionId).stream()
+                .map(ConfigurationOverrideHistory::getProjectId)
+                .collect(Collectors.toSet());
+    }
+
     @Transactional
     public UUID rollback(UUID sessionId, UUID actorId, String notes) {
         RestoreResult result = restoreSessionState(sessionId, RestoreTarget.before, actorId, notes);
