@@ -15,6 +15,9 @@ public interface UserRoleAssignmentRepository extends JpaRepository<UserRoleAssi
     @Query("select assignment from UserRoleAssignment assignment order by assignment.user.id asc, assignment.createdAt asc")
     List<UserRoleAssignment> findAllOrderByUserIdAndCreatedAt();
 
+    @Query("select count(assignment) > 0 from UserRoleAssignment assignment where assignment.user.id = :userId and assignment.role = :role")
+    boolean existsByUserIdAndRole(@Param("userId") UUID userId, @Param("role") UserRole role);
+
     @Modifying
     @Query("delete from UserRoleAssignment assignment where assignment.user.id = :userId")
     void deleteAllByUserId(@Param("userId") UUID userId);
