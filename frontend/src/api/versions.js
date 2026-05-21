@@ -58,8 +58,14 @@ export function activitySummary(sessions, withinHours = 24) {
 
 function formatTime(isoString) {
   if (!isoString) return '';
-  const [date, time = ''] = isoString.split('T');
-  return `${date} ${time.slice(0, 5)}`.trim();
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return String(isoString).slice(0, 16).replace('T', ' ');
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day} ${hours}:${minutes}`;
 }
 
 function formatValue(value, deleted) {
@@ -106,6 +112,7 @@ export function normalizeSessionSummary(session) {
     changeCount: session.changeCount ?? 0,
     scopeLabels: session.scopes ?? [],
     stillApplied: true,
+    templateDeleted: session.templateDeleted ?? false,
     rollbackTarget: session.type === 'rollback' ? null : session.id,
   };
 }
@@ -130,6 +137,7 @@ export function normalizeSessionDetail(detail) {
     changes: (detail.changes ?? []).map((change) => normalizeChange(change, detail)),
     stillApplied: detail.stillApplied,
     supersededBy: detail.supersededBy ?? null,
+    templateDeleted: detail.templateDeleted ?? false,
     rollbackTarget: detail.type === 'rollback' ? null : detail.id,
   };
 }

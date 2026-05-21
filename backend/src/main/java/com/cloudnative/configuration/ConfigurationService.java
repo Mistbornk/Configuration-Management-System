@@ -21,9 +21,17 @@ public interface ConfigurationService {
 
     Configuration findTemplateById(UUID id);
 
-    Configuration updateTemplate(UUID id, TemplateUpdateRequest request, UUID actorId);
+    /**
+     * Applies a template content/metadata update under an existing change
+     * session (an approved change request). Snapshots the prior version.
+     */
+    Configuration applyTemplateUpdate(UUID id, TemplateUpdateRequest request, UUID actorId, UUID sessionId);
 
-    void deleteTemplate(UUID id);
+    /**
+     * Soft-deletes a template under an existing change session, keeping its
+     * snapshots so the deletion stays visible in version history.
+     */
+    Configuration applyTemplateDelete(UUID id, UUID actorId, UUID sessionId);
 
     Configuration update(UUID id, ConfigurationUpdateRequest request);
 

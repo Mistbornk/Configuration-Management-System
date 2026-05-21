@@ -2,9 +2,12 @@ package com.cloudnative.configuration;
 
 import com.cloudnative.configuration.dto.TemplateTypeCreateRequest;
 import com.cloudnative.configuration.dto.TemplateTypeResponse;
+import com.cloudnative.identity.security.AuthenticatedUser;
+import com.cloudnative.identity.security.RoleGuard;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -20,9 +23,11 @@ import static org.springframework.http.HttpStatus.CONFLICT;
 @RequestMapping("/api/template-types")
 public class TemplateTypeController {
     private final TemplateTypeRepository templateTypeRepository;
+    private final RoleGuard roleGuard;
 
-    public TemplateTypeController(TemplateTypeRepository templateTypeRepository) {
+    public TemplateTypeController(TemplateTypeRepository templateTypeRepository, RoleGuard roleGuard) {
         this.templateTypeRepository = templateTypeRepository;
+        this.roleGuard = roleGuard;
     }
 
     @GetMapping
@@ -33,7 +38,11 @@ public class TemplateTypeController {
     }
 
     @PostMapping
-    public ResponseEntity<TemplateTypeResponse> create(@Valid @RequestBody TemplateTypeCreateRequest request) {
+    public ResponseEntity<TemplateTypeResponse> create(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+            @Valid @RequestBody TemplateTypeCreateRequest request
+    ) {
+        roleGuard.requireWriterOrAdmin(authenticatedUser);
         if (templateTypeRepository.existsByCode(request.code())) {
             throw new ResponseStatusException(CONFLICT, "Template type code already exists");
         }

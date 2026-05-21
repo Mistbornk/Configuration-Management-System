@@ -59,6 +59,7 @@ export function Templates({
   const [impactByTemplateId, setImpactByTemplateId] = useState({});
   const [impactLoadingId, setImpactLoadingId] = useState(null);
   const [impactErrorByTemplateId, setImpactErrorByTemplateId] = useState({});
+  const [changeRequestDraft, setChangeRequestDraft] = useState(null);
 
   const selected = selectedTemplate
     ? templates.find((t) => t.id === selectedTemplate.id) ?? null
@@ -122,27 +123,47 @@ export function Templates({
 
   const handleUpdate = async (templateUpdate) => {
     setTemplateActionError(null);
-    const updated = await onUpdateTemplate(templateUpdate);
-    setSelectedTemplate(updated);
-    setActiveTab('definition');
     setEditingTemplate(null);
-    return updated;
+    setChangeRequestDraft({
+      action: 'update',
+      template: templates.find((template) => template.id === templateUpdate.id) ?? editingTemplate,
+      payload: templateUpdate,
+    });
+    return templateUpdate;
   };
 
-  const handleDelete = async (template) => {
+  const handleDelete = (template) => {
     if (!onDeleteTemplate || deletingTemplateId) return;
-    const confirmed = window.confirm(`Delete template "${template.name}"? This cannot be undone.`);
-    if (!confirmed) return;
-
     setTemplateActionError(null);
-    setDeletingTemplateId(template.id);
+    setChangeRequestDraft({
+      action: 'delete',
+      template,
+      payload: null,
+    });
+  };
+
+  const submitChangeRequest = async ({ reason }) => {
+    if (!changeRequestDraft) return null;
+
+    const { action, template, payload } = changeRequestDraft;
+    setTemplateActionError(null);
+    if (action === 'delete') {
+      setDeletingTemplateId(template.id);
+    }
     try {
-      await onDeleteTemplate(template.id);
+      const result = action === 'delete'
+        ? await onDeleteTemplate(template, reason)
+        : await onUpdateTemplate({ ...payload, reason });
+      setChangeRequestDraft(null);
       setSelectedTemplate(null);
-    } catch (deleteError) {
-      setTemplateActionError(deleteError.message);
+      return result;
+    } catch (requestError) {
+      setTemplateActionError(requestError.message);
+      throw requestError;
     } finally {
-      setDeletingTemplateId(null);
+      if (action === 'delete') {
+        setDeletingTemplateId(null);
+      }
     }
   };
 
@@ -183,11 +204,10 @@ export function Templates({
                 setShowCreate(true);
               }}
               disabled={!canCreateTemplate}
-              className={`px-4 py-2 rounded-lg text-sm font-medium shadow-sm flex items-center gap-2 ${
-                canCreateTemplate
+              className={`px-4 py-2 rounded-lg text-sm font-medium shadow-sm flex items-center gap-2 ${canCreateTemplate
                   ? 'bg-indigo-600 text-white hover:bg-indigo-700'
                   : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-              }`}
+                }`}
             >
               <Box size={16} /> Create Template
             </button>
@@ -197,11 +217,10 @@ export function Templates({
                 setShowImport(true);
               }}
               disabled={!canCreateTemplate}
-              className={`px-4 py-2 rounded-lg text-sm font-medium shadow-sm flex items-center gap-2 border ${
-                canCreateTemplate
+              className={`px-4 py-2 rounded-lg text-sm font-medium shadow-sm flex items-center gap-2 border ${canCreateTemplate
                   ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                   : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
-              }`}
+                }`}
             >
               <Upload size={16} /> Import Template
             </button>
@@ -282,9 +301,8 @@ export function Templates({
                   setSelectedTemplate(template);
                   setActiveTab('definition');
                 }}
-                className={`hover:bg-indigo-50/30 cursor-pointer transition-colors group ${
-                  selectedTemplate?.id === template.id ? 'bg-indigo-50' : ''
-                }`}
+                className={`hover:bg-indigo-50/30 cursor-pointer transition-colors group ${selectedTemplate?.id === template.id ? 'bg-indigo-50' : ''
+                  }`}
               >
                 <td className="px-5 py-4">
                   <div className="flex items-center gap-3">
@@ -375,6 +393,16 @@ export function Templates({
             }}
             onSubmit={handleUpdate}
             templateTypes={templateTypes}
+          />
+        ) : null}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {changeRequestDraft ? (
+          <TemplateChangeRequestModal
+            draft={changeRequestDraft}
+            onClose={() => setChangeRequestDraft(null)}
+            onSubmit={submitChangeRequest}
           />
         ) : null}
       </AnimatePresence>
@@ -498,24 +526,22 @@ function TemplateDetailHeader({
         <button
           onClick={onEdit}
           disabled={!canManageTemplate}
-          title={canManageTemplate ? 'Edit this template fragment.' : 'Writer, approver, or admin role is required.'}
-          className={`flex items-center justify-center gap-2 py-2 px-4 rounded-lg text-sm font-bold ${
-            canManageTemplate
+          title={canManageTemplate ? 'Edit this template fragment.' : 'Writer or admin role is required.'}
+          className={`flex items-center justify-center gap-2 py-2 px-4 rounded-lg text-sm font-bold ${canManageTemplate
               ? 'bg-indigo-600 text-white hover:bg-indigo-700'
               : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-          }`}
+            }`}
         >
           <Edit3 size={16} /> Edit Template
         </button>
         <button
           onClick={onDelete}
           disabled={!canManageTemplate || deleting}
-          title={canManageTemplate ? 'Delete this template if it is not used by a project.' : 'Writer, approver, or admin role is required.'}
-          className={`flex items-center justify-center gap-2 py-2 px-4 rounded-lg text-sm font-bold border ${
-            canManageTemplate && !deleting
+          title={canManageTemplate ? 'Delete this template if it is not used by a project.' : 'Writer or admin role is required.'}
+          className={`flex items-center justify-center gap-2 py-2 px-4 rounded-lg text-sm font-bold border ${canManageTemplate && !deleting
               ? 'bg-white border-rose-200 text-rose-600 hover:bg-rose-50'
               : 'bg-white border-slate-200 text-slate-400 cursor-not-allowed'
-          }`}
+            }`}
         >
           <Trash2 size={16} /> {deleting ? 'Deleting...' : 'Delete'}
         </button>
@@ -531,11 +557,10 @@ function TemplateTabs({ activeTab, onChange }) {
         <button
           key={tab.id}
           onClick={() => onChange(tab.id)}
-          className={`flex items-center gap-2 py-4 px-4 text-xs font-bold border-b-2 transition-all ${
-            activeTab === tab.id
+          className={`flex items-center gap-2 py-4 px-4 text-xs font-bold border-b-2 transition-all ${activeTab === tab.id
               ? 'border-indigo-600 text-indigo-600'
               : 'border-transparent text-slate-400 hover:text-slate-600'
-          }`}
+            }`}
         >
           <tab.icon size={14} /> {tab.label}
         </button>
@@ -838,6 +863,134 @@ function TemplateMeta({ label, value }) {
   );
 }
 
+function TemplateChangeRequestModal({ draft, onClose, onSubmit }) {
+  const [reason, setReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+  const isDelete = draft.action === 'delete';
+  const template = draft.template;
+  const targetName = isDelete ? template?.name : draft.payload?.name;
+  const canSubmit = !submitting;
+
+  const submit = async () => {
+    if (!canSubmit) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await onSubmit({ reason: reason.trim() || 'No description provided.' });
+    } catch (submitError) {
+      setError(submitError.message);
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <>
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={onClose}
+        className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-[60]"
+      />
+      <motion.div
+        initial={{ opacity: 0, y: 18, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 18, scale: 0.97 }}
+        transition={{ type: 'spring', damping: 28, stiffness: 260 }}
+        className="fixed inset-x-0 top-[12vh] mx-auto w-[min(760px,92vw)] max-h-[82vh] bg-white rounded-2xl shadow-2xl z-[70] overflow-hidden border border-slate-200 flex flex-col"
+      >
+        <div className={`px-6 py-5 border-b flex items-start justify-between gap-4 shrink-0 ${isDelete ? 'bg-rose-50 border-rose-100' : 'bg-indigo-50 border-indigo-100'
+          }`}>
+          <div className="flex items-start gap-3">
+            <div className={`p-2.5 rounded-xl text-white ${isDelete ? 'bg-rose-600' : 'bg-indigo-600'}`}>
+              {isDelete ? <Trash2 size={18} /> : <Edit3 size={18} />}
+            </div>
+            <div>
+              <p className={`text-[10px] font-bold uppercase tracking-widest ${isDelete ? 'text-rose-600' : 'text-indigo-600'}`}>
+                Change Request Conversation
+              </p>
+              <h3 className="mt-1 text-lg font-bold text-slate-950">
+                {isDelete ? 'Request template deletion' : 'Request template update'}
+              </h3>
+              <p className="mt-1 text-xs text-slate-600">
+                This will open a pending CR. The template will not change until an approver approves it.
+              </p>
+            </div>
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded-md hover:bg-white/70">
+            <X size={18} className="text-slate-500" />
+          </button>
+        </div>
+
+        <div className={`p-6 space-y-4 flex-1 overflow-y-auto ${scrollbar.scrollbar}`}>
+          <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <TemplateMeta label="Template" value={targetName} />
+            <TemplateMeta label="Action" value={isDelete ? 'delete' : 'update'} />
+          </section>
+
+          {!isDelete ? (
+            <section className="rounded-xl border border-slate-200 overflow-hidden">
+              <div className="px-4 py-3 bg-slate-50 border-b border-slate-100">
+                <p className="text-xs font-bold text-slate-700">Proposed content preview</p>
+              </div>
+              <pre className="max-h-56 overflow-auto whitespace-pre-wrap bg-slate-950 text-slate-100 p-4 text-xs leading-relaxed">
+                {draft.payload?.rawContent ?? ''}
+              </pre>
+            </section>
+          ) : (
+            <section className="rounded-xl border border-rose-100 bg-rose-50 p-4 flex gap-3">
+              <AlertTriangle size={18} className="text-rose-600 shrink-0 mt-0.5" />
+              <p className="text-sm text-rose-900">
+                Delete requests are reviewed before they apply. If approved, the template will be removed from active template lists while version history remains available.
+              </p>
+            </section>
+          )}
+
+          <section className="space-y-2">
+            <ModalLabel>Conversation message</ModalLabel>
+            <textarea
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="Describe why this template change is needed, rollout context, and anything reviewers should check..."
+              rows={6}
+              className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm resize-none focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+            />
+            <p className="text-xs text-slate-400">
+              Optional. If left blank, the CR reason will show "No description provided."
+            </p>
+          </section>
+
+          {error ? (
+            <p className="text-xs text-rose-600 bg-rose-50 border border-rose-100 rounded-lg p-3">
+              {error}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-between gap-3 shrink-0">
+          <p className="text-xs text-slate-500">
+            {canSubmit ? 'Ready to open a pending change request.' : 'Opening change request...'}
+          </p>
+          <div className="flex gap-2">
+            <button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">
+              Cancel
+            </button>
+            <button
+              onClick={submit}
+              disabled={!canSubmit}
+              className={`px-4 py-2 rounded-lg text-sm font-bold text-white disabled:opacity-40 disabled:cursor-not-allowed ${isDelete ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'
+                }`}
+            >
+              {submitting ? 'Opening CR...' : 'Open change request'}
+            </button>
+          </div>
+        </div>
+      </motion.div>
+    </>
+  );
+}
+
 function formatDateTime(value) {
   if (!value) return '—';
   const date = new Date(value);
@@ -1017,12 +1170,12 @@ function ImportTemplateModal({ onClose, onCreate, templateTypes, templates }) {
   );
   const canSubmit = Boolean(
     templateTypeId
-      && fileName
-      && rawContent.trim()
-      && parsedContent
-      && !parseError
-      && keyCheck.consistent
-      && !submitting,
+    && fileName
+    && rawContent.trim()
+    && parsedContent
+    && !parseError
+    && keyCheck.consistent
+    && !submitting,
   );
 
   const readFile = (file) => {
@@ -1171,9 +1324,8 @@ function ImportTemplateModal({ onClose, onCreate, templateTypes, templates }) {
                       return (
                         <div
                           key={field.path}
-                          className={`grid grid-cols-[minmax(180px,260px)_1fr] gap-3 px-4 py-3 border-b border-slate-100 last:border-b-0 ${
-                            unknown ? 'bg-amber-50/70' : 'bg-white'
-                          }`}
+                          className={`grid grid-cols-[minmax(180px,260px)_1fr] gap-3 px-4 py-3 border-b border-slate-100 last:border-b-0 ${unknown ? 'bg-amber-50/70' : 'bg-white'
+                            }`}
                         >
                           <div className="min-w-0">
                             <p className="text-xs font-mono font-semibold text-slate-800 break-words">{field.path}</p>
@@ -1359,7 +1511,7 @@ function TemplateFormModal({ mode = 'create', initialTemplate = null, onClose, o
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 20, scale: 0.97 }}
         transition={{ type: 'spring', damping: 28, stiffness: 260 }}
-        className="fixed inset-x-0 top-[8vh] mx-auto w-[min(960px,92vw)] max-h-[84vh] bg-white rounded-2xl shadow-2xl z-50 flex flex-col overflow-hidden"
+        className="fixed inset-x-0 top-[12vh] mx-auto w-[min(760px,92vw)] max-h-[82vh] bg-white rounded-2xl shadow-2xl z-50 flex flex-col overflow-hidden"
       >
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-white">
           <div className="flex items-center gap-3">
@@ -1367,9 +1519,11 @@ function TemplateFormModal({ mode = 'create', initialTemplate = null, onClose, o
               <Box size={18} />
             </div>
             <div>
-              <h3 className="font-bold text-slate-900">{isEdit ? 'Edit Template' : 'Create Template'}</h3>
+              <h3 className="font-bold text-slate-900">{isEdit ? 'Propose Template Change' : 'Create Template'}</h3>
               <p className="text-xs text-slate-500">
-                {isEdit ? 'Update the template metadata and raw config fragment.' : 'Paste a small YAML or JSON config fragment.'}
+                {isEdit
+                  ? 'Edits are proposed as a change request and apply only once approved.'
+                  : 'Paste a small YAML or JSON config fragment.'}
               </p>
             </div>
           </div>
@@ -1417,11 +1571,10 @@ function TemplateFormModal({ mode = 'create', initialTemplate = null, onClose, o
                       setRawContent(serializeTemplateShape(formShape, 'yaml'));
                     }
                   }}
-                  className={`px-3 py-2 rounded-lg border text-xs font-bold transition-colors ${
-                    format === 'yaml'
+                  className={`px-3 py-2 rounded-lg border text-xs font-bold transition-colors ${format === 'yaml'
                       ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
                       : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
-                  }`}
+                    }`}
                 >
                   YAML
                 </button>
@@ -1435,25 +1588,29 @@ function TemplateFormModal({ mode = 'create', initialTemplate = null, onClose, o
                         : serializeTemplateShape(formShape, 'json')
                     ));
                   }}
-                  className={`px-3 py-2 rounded-lg border text-xs font-bold transition-colors ${
-                    format === 'json'
+                  className={`px-3 py-2 rounded-lg border text-xs font-bold transition-colors ${format === 'json'
                       ? 'bg-indigo-50 border-indigo-200 text-indigo-700'
                       : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
-                  }`}
+                    }`}
                 >
                   JSON
                 </button>
               </div>
               {isEdit ? (
-                <select
-                  value={status}
-                  onChange={(event) => setStatus(event.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                >
-                  <option value="draft">Draft</option>
-                  <option value="active">Active</option>
-                  <option value="archived">Archived</option>
-                </select>
+                <>
+                  <select
+                    value={status}
+                    onChange={(event) => setStatus(event.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                  >
+                    <option value="draft">Draft</option>
+                    <option value="active">Active</option>
+                    <option value="archived">Archived</option>
+                  </select>
+                  <p className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
+                    After you submit this edit, a change-request conversation will open so you can explain the reason for reviewers.
+                  </p>
+                </>
               ) : null}
             </section>
 
@@ -1545,7 +1702,7 @@ function TemplateFormModal({ mode = 'create', initialTemplate = null, onClose, o
         <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-between bg-white">
           <p className="text-xs text-slate-400">
             {canSubmit
-              ? isEdit ? 'Ready to update.' : 'Ready to create.'
+              ? isEdit ? 'Ready to open a change request.' : 'Ready to create.'
               : 'Template name, type, and raw content are required.'}
           </p>
           <div className="flex gap-2">
@@ -1558,8 +1715,8 @@ function TemplateFormModal({ mode = 'create', initialTemplate = null, onClose, o
               className="px-4 py-2 rounded-lg text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {submitting
-                ? isEdit ? 'Updating...' : 'Creating...'
-                : isEdit ? 'Update template' : 'Create template'}
+                ? isEdit ? 'Opening...' : 'Creating...'
+                : isEdit ? 'Open change request' : 'Create template'}
             </button>
           </div>
         </div>
@@ -1945,30 +2102,27 @@ function ApplyToProjectModal({ template, projects, onClose, onApply }) {
                   key={p.name}
                   onClick={() => !already && toggle(p.name)}
                   disabled={already}
-                  className={`w-full flex items-center gap-3 px-6 py-3 text-left border-b border-slate-50 last:border-b-0 transition-colors ${
-                    already
+                  className={`w-full flex items-center gap-3 px-6 py-3 text-left border-b border-slate-50 last:border-b-0 transition-colors ${already
                       ? 'bg-slate-50/50 cursor-not-allowed'
                       : checked
-                      ? 'bg-indigo-50'
-                      : 'hover:bg-slate-50'
-                  }`}
+                        ? 'bg-indigo-50'
+                        : 'hover:bg-slate-50'
+                    }`}
                 >
                   <div
-                    className={`w-5 h-5 rounded border flex items-center justify-center shrink-0 ${
-                      already
+                    className={`w-5 h-5 rounded border flex items-center justify-center shrink-0 ${already
                         ? 'bg-emerald-100 border-emerald-200 text-emerald-600'
                         : checked
-                        ? 'bg-indigo-600 border-indigo-600 text-white'
-                        : 'bg-white border-slate-300'
-                    }`}
+                          ? 'bg-indigo-600 border-indigo-600 text-white'
+                          : 'bg-white border-slate-300'
+                      }`}
                   >
                     {already || checked ? <Check size={12} strokeWidth={3} /> : null}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p
-                      className={`text-sm font-semibold truncate ${
-                        already ? 'text-slate-400' : 'text-slate-900'
-                      }`}
+                      className={`text-sm font-semibold truncate ${already ? 'text-slate-400' : 'text-slate-900'
+                        }`}
                     >
                       {p.name}
                     </p>

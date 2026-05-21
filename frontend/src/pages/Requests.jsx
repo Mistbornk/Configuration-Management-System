@@ -1,73 +1,130 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   ChevronRight,
   Clock,
-  Database,
-  FolderTree,
+  FileStack,
   GitPullRequest,
-  Layers,
+  MessageSquare,
   Search,
-  Share2,
+  Trash2,
   X,
+  XCircle,
 } from 'lucide-react';
 import { Badge, Card, SectionHeader } from '../components/ui/index.js';
 import { badgeVariant } from '../lib/badgeVariant.js';
-import { changeRequestRows } from '../data/changeRequests.js';
-
-const CURRENT_USER = 'alex_devops';
+import {
+  addChangeRequestComment,
+  approveChangeRequest,
+  fetchChangeRequestDetail,
+  fetchChangeRequests,
+  rejectChangeRequest,
+} from '../api/changeRequests.js';
+import { PAGES } from '../data/navigation.js';
 
 const FILTERS = [
   { id: 'all', label: 'All' },
-  { id: 'waiting', label: 'Waiting for me' },
+  { id: 'pending', label: 'Waiting for review' },
   { id: 'mine', label: 'Mine' },
   { id: 'closed', label: 'Closed' },
 ];
 
 const DRAWER_TABS = [
   { id: 'summary', label: 'Summary' },
-  { id: 'impact', label: 'Impact' },
   { id: 'diff', label: 'Diff' },
-  { id: 'history', label: 'History' },
+  { id: 'conversation', label: 'Conversation' },
 ];
 
-function applyFilter(rows, filter) {
+function formatTime(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return String(iso).slice(0, 16).replace('T', ' ');
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day} ${hours}:${minutes}`;
+}
+
+function applyFilter(rows, filter, currentUserId) {
   switch (filter) {
-    case 'waiting':
-      return rows.filter((r) => r.status === 'Pending');
+    case 'pending':
+      return rows.filter((r) => r.status === 'pending');
     case 'mine':
-      return rows.filter((r) => r.submittedBy === CURRENT_USER);
+      return rows.filter((r) => r.requesterId === currentUserId);
     case 'closed':
-      return rows.filter((r) => r.status === 'Approved' || r.status === 'Rejected');
+      return rows.filter((r) => r.status === 'approved' || r.status === 'rejected');
     default:
       return rows;
   }
 }
 
-export function Requests({ defaultFilter = 'all', onApprove }) {
+export function Requests({
+  defaultFilter = 'all',
+  token,
+  currentUser,
+  canReview = false,
+  canComment = false,
+  isAdmin = false,
+  setNotification,
+  onNavigate,
+  onApplied,
+}) {
   const [filter, setFilter] = useState(defaultFilter);
+  const [query, setQuery] = useState('');
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
 
-  const filtered = useMemo(() => applyFilter(changeRequestRows, filter), [filter]);
-  const selected = changeRequestRows.find((r) => r.id === selectedId) ?? null;
+  const loadList = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const all = await fetchChangeRequests(token);
+      all.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      setRows(all);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    loadList();
+  }, [loadList]);
+
+  const currentUserId = currentUser?.id ?? null;
 
   const counts = useMemo(
     () => ({
-      all: changeRequestRows.length,
-      waiting: applyFilter(changeRequestRows, 'waiting').length,
-      mine: applyFilter(changeRequestRows, 'mine').length,
-      closed: applyFilter(changeRequestRows, 'closed').length,
+      all: rows.length,
+      pending: applyFilter(rows, 'pending', currentUserId).length,
+      mine: applyFilter(rows, 'mine', currentUserId).length,
+      closed: applyFilter(rows, 'closed', currentUserId).length,
     }),
-    [],
+    [rows, currentUserId],
   );
+
+  const filtered = useMemo(() => {
+    const base = applyFilter(rows, filter, currentUserId);
+    const q = query.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter((r) =>
+      [r.title, r.requesterName, r.targetLabel, r.id].join(' ').toLowerCase().includes(q),
+    );
+  }, [rows, filter, currentUserId, query]);
 
   return (
     <div className="relative h-full">
       <SectionHeader
         title="Requests"
-        description="Change requests and approvals in one place. Use the tabs to focus on what needs your attention."
+        description="Change requests and approvals. Every config change is proposed here and only takes effect once approved."
       />
 
       <Card className="mb-4 p-1 flex flex-wrap gap-1 bg-slate-50/50 w-fit">
@@ -76,13 +133,17 @@ export function Requests({ defaultFilter = 'all', onApprove }) {
             key={tab.id}
             onClick={() => setFilter(tab.id)}
             className={`px-4 py-2 rounded-md text-sm font-medium transition-colors flex items-center gap-2 ${
-              filter === tab.id ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500 hover:text-slate-700'
+              filter === tab.id
+                ? 'bg-white shadow-sm text-slate-900'
+                : 'text-slate-500 hover:text-slate-700'
             }`}
           >
             <span>{tab.label}</span>
             <span
               className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
-                filter === tab.id ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-200 text-slate-500'
+                filter === tab.id
+                  ? 'bg-indigo-100 text-indigo-700'
+                  : 'bg-slate-200 text-slate-500'
               }`}
             >
               {counts[tab.id]}
@@ -95,78 +156,182 @@ export function Requests({ defaultFilter = 'all', onApprove }) {
         <div className="relative flex-1">
           <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
           <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
             type="text"
-            placeholder="Search by title, config key, submitter..."
+            placeholder="Search by title, target, submitter..."
             className="w-full pl-9 pr-4 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
           />
         </div>
       </Card>
 
       <Card className="overflow-hidden">
-        <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-slate-500 text-left border-b border-slate-100">
-            <tr>
-              <th className="px-5 py-3 font-semibold">Request</th>
-              <th className="px-5 py-3 font-semibold">Scope</th>
-              <th className="px-5 py-3 font-semibold">Submitted</th>
-              <th className="px-5 py-3 font-semibold">Risk</th>
-              <th className="px-5 py-3 font-semibold">Status</th>
-              <th className="px-5 py-3 font-semibold"></th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {filtered.length === 0 ? (
+        {loading ? (
+          <div className="px-5 py-10 text-center text-sm text-slate-400">
+            Loading change requests...
+          </div>
+        ) : error ? (
+          <div className="px-5 py-10 text-center text-sm text-rose-600">
+            Failed to load change requests: {error}
+          </div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-slate-500 text-left border-b border-slate-100">
               <tr>
-                <td colSpan={6} className="px-5 py-10 text-center text-sm text-slate-400">
-                  Nothing here. Try another filter.
-                </td>
+                <th className="px-5 py-3 font-semibold">Request</th>
+                <th className="px-5 py-3 font-semibold">Target</th>
+                <th className="px-5 py-3 font-semibold">Submitted</th>
+                <th className="px-5 py-3 font-semibold">Kind</th>
+                <th className="px-5 py-3 font-semibold">Status</th>
+                <th className="px-5 py-3 font-semibold"></th>
               </tr>
-            ) : (
-              filtered.map((row) => (
-                <tr
-                  key={row.id}
-                  onClick={() => setSelectedId(row.id)}
-                  className="cursor-pointer hover:bg-indigo-50/30 transition-colors group"
-                >
-                  <td className="px-5 py-4">
-                    <div className="flex flex-col">
-                      <span className="text-xs font-mono text-slate-400">{row.id}</span>
-                      <span className="font-semibold text-slate-900">{row.title}</span>
-                    </div>
-                  </td>
-                  <td className="px-5 py-4 text-xs text-slate-500">{row.scope}</td>
-                  <td className="px-5 py-4 text-xs text-slate-500">
-                    <div>{row.submittedBy}</div>
-                    <div className="text-slate-400">{row.submittedTime}</div>
-                  </td>
-                  <td className="px-5 py-4">
-                    <Badge variant={badgeVariant(row.risk)}>{row.risk}</Badge>
-                  </td>
-                  <td className="px-5 py-4">
-                    <Badge variant={badgeVariant(row.status)}>{row.status}</Badge>
-                  </td>
-                  <td className="px-5 py-4 text-right">
-                    <ChevronRight size={16} className="text-slate-300 group-hover:text-indigo-400 inline-block" />
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-10 text-center text-sm text-slate-400">
+                    Nothing here. Try another filter.
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                filtered.map((row) => (
+                  <tr
+                    key={row.id}
+                    onClick={() => setSelectedId(row.id)}
+                    className="cursor-pointer hover:bg-indigo-50/30 transition-colors group"
+                  >
+                    <td className="px-5 py-4">
+                      <div className="flex flex-col">
+                        <span className="text-xs font-mono text-slate-400">
+                          {row.id.slice(0, 8)}
+                        </span>
+                        <span className="font-semibold text-slate-900">{row.title}</span>
+                      </div>
+                    </td>
+                    <td className="px-5 py-4 text-xs text-slate-500">{row.targetLabel}</td>
+                    <td className="px-5 py-4 text-xs text-slate-500">
+                      <div>{row.requesterName ?? 'unknown'}</div>
+                      <div className="text-slate-400">{formatTime(row.createdAt)}</div>
+                    </td>
+                    <td className="px-5 py-4">
+                      <Badge variant={badgeVariant(row.targetKind)}>{row.targetKind}</Badge>
+                    </td>
+                    <td className="px-5 py-4">
+                      <Badge variant={badgeVariant(row.status)}>{row.status}</Badge>
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      <ChevronRight
+                        size={16}
+                        className="text-slate-300 group-hover:text-indigo-400 inline-block"
+                      />
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        )}
       </Card>
 
       <AnimatePresence>
-        {selected ? (
-          <RequestDrawer request={selected} onClose={() => setSelectedId(null)} onApprove={onApprove} />
+        {selectedId ? (
+          <RequestDrawer
+            requestId={selectedId}
+            token={token}
+            currentUserId={currentUserId}
+            canReview={canReview}
+            canComment={canComment}
+            isAdmin={isAdmin}
+            setNotification={setNotification}
+            onNavigate={onNavigate}
+            onClose={() => setSelectedId(null)}
+            onChanged={loadList}
+            onApplied={onApplied}
+          />
         ) : null}
       </AnimatePresence>
     </div>
   );
 }
 
-function RequestDrawer({ request, onClose, onApprove }) {
+function RequestDrawer({
+  requestId,
+  token,
+  currentUserId,
+  canReview,
+  canComment,
+  isAdmin,
+  setNotification,
+  onNavigate,
+  onClose,
+  onChanged,
+  onApplied,
+}) {
   const [tab, setTab] = useState('summary');
-  const canAct = request.status === 'Pending';
+  const [detail, setDetail] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [pending, setPending] = useState(false);
+
+  const loadDetail = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setDetail(await fetchChangeRequestDetail(requestId, token));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [requestId, token]);
+
+  useEffect(() => {
+    loadDetail();
+  }, [loadDetail]);
+
+  const runAction = useCallback(
+    async (action) => {
+      setPending(true);
+      try {
+        const updated = await action();
+        setDetail(updated);
+        await onChanged?.();
+      } catch (err) {
+        setNotification?.(err.message);
+      } finally {
+        setPending(false);
+      }
+    },
+    [onChanged, setNotification],
+  );
+
+  const handleApprove = (notes) =>
+    runAction(async () => {
+      const updated = await approveChangeRequest(requestId, notes, token);
+      setNotification?.('Change request approved and applied.');
+      await onApplied?.();
+      return updated;
+    });
+
+  const handleReject = (notes) =>
+    runAction(async () => {
+      const updated = await rejectChangeRequest(requestId, notes, token);
+      setNotification?.('Change request rejected.');
+      return updated;
+    });
+
+  const handleComment = (body) =>
+    runAction(async () => {
+      const updated = await addChangeRequestComment(requestId, body, token);
+      return updated;
+    });
+
+  const canAct =
+    detail?.status === 'pending'
+    && canReview
+    && (isAdmin || detail?.requesterId !== currentUserId);
+  const ownPending =
+    detail?.status === 'pending' && !isAdmin && detail?.requesterId === currentUserId;
 
   return (
     <>
@@ -175,49 +340,84 @@ function RequestDrawer({ request, onClose, onApprove }) {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="absolute inset-0 bg-slate-900/10 backdrop-blur-[2px] z-20"
+        className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-[80]"
       />
       <motion.div
-        initial={{ x: '100%' }}
-        animate={{ x: 0 }}
-        exit={{ x: '100%' }}
-        transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-        className="absolute right-0 top-0 bottom-0 w-[560px] bg-white shadow-2xl border-l border-slate-200 z-30 flex flex-col"
+        initial={{ opacity: 0, y: 18, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 18, scale: 0.97 }}
+        transition={{ type: 'spring', damping: 28, stiffness: 260 }}
+        className="fixed inset-x-0 top-[8vh] mx-auto w-[min(920px,92vw)] max-h-[84vh] bg-white rounded-2xl shadow-2xl border border-slate-200 z-[90] flex flex-col overflow-hidden"
       >
-        <DrawerHeader request={request} onClose={onClose} />
-
-        <div className="flex px-6 border-b border-slate-100 bg-slate-50/30">
-          {DRAWER_TABS.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={`py-3 px-4 text-xs font-bold border-b-2 transition-all ${
-                tab === t.id
-                  ? 'border-indigo-600 text-indigo-600'
-                  : 'border-transparent text-slate-400 hover:text-slate-600'
-              }`}
-            >
-              {t.label}
+        {loading ? (
+          <div className="p-8 text-center text-sm text-slate-500">Loading change request...</div>
+        ) : error ? (
+          <div className="p-8 text-center text-sm text-rose-600">
+            Failed to load: {error}
+            <button onClick={onClose} className="block mx-auto mt-3 text-indigo-600 text-xs">
+              Close
             </button>
-          ))}
-        </div>
+          </div>
+        ) : detail ? (
+          <>
+            <DrawerHeader detail={detail} onClose={onClose} />
 
-        <div className="flex-1 overflow-y-auto p-6">
-          {tab === 'summary' ? <SummaryTab request={request} /> : null}
-          {tab === 'impact' ? <ImpactTab request={request} /> : null}
-          {tab === 'diff' ? <DiffTab request={request} /> : null}
-          {tab === 'history' ? <HistoryTab request={request} /> : null}
-        </div>
+            <div className="flex px-6 border-b border-slate-100 bg-slate-50/30 shrink-0 overflow-x-auto">
+              {DRAWER_TABS.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => setTab(t.id)}
+                  className={`py-3 px-4 text-xs font-bold border-b-2 transition-all ${
+                    tab === t.id
+                      ? 'border-indigo-600 text-indigo-600'
+                      : 'border-transparent text-slate-400 hover:text-slate-600'
+                  }`}
+                >
+                  {t.label}
+                  {t.id === 'conversation' && detail.comments?.length
+                    ? ` (${detail.comments.length})`
+                    : ''}
+                </button>
+              ))}
+            </div>
 
-        {canAct ? <ActionFooter onApprove={onApprove} /> : null}
+            <div className="flex-1 overflow-y-auto p-6">
+              {tab === 'summary' ? (
+                <SummaryTab detail={detail} onNavigate={onNavigate} />
+              ) : null}
+              {tab === 'diff' ? <DiffTab detail={detail} /> : null}
+              {tab === 'conversation' ? (
+                <ConversationTab
+                  detail={detail}
+                  pending={pending}
+                  canComment={canComment}
+                  onComment={handleComment}
+                />
+              ) : null}
+            </div>
+
+            {canAct ? (
+              <ActionFooter pending={pending} onApprove={handleApprove} onReject={handleReject} />
+            ) : ownPending ? (
+              <div className="border-t border-slate-200 bg-amber-50/60 p-4 text-xs text-amber-800 flex items-center gap-2 shrink-0">
+                <Clock size={13} /> Waiting for another reviewer - you can't review your own
+                request.
+              </div>
+            ) : detail.status === 'pending' ? (
+              <div className="border-t border-slate-200 bg-slate-50 p-4 text-xs text-slate-500 flex items-center gap-2 shrink-0">
+                <AlertTriangle size={13} /> Approver or admin role is required to review.
+              </div>
+            ) : null}
+          </>
+        ) : null}
       </motion.div>
     </>
   );
 }
 
-function DrawerHeader({ request, onClose }) {
+function DrawerHeader({ detail, onClose }) {
   return (
-    <div className="p-6 border-b border-slate-100">
+    <div className="p-6 border-b border-slate-100 shrink-0">
       <div className="flex items-start justify-between">
         <div className="flex items-start gap-3 min-w-0">
           <div className="p-2.5 rounded-lg bg-indigo-600 text-white shrink-0">
@@ -225,16 +425,17 @@ function DrawerHeader({ request, onClose }) {
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-xs text-slate-400 mb-1">
-              <span className="font-mono">{request.id}</span>
+              <span className="font-mono">{detail.id.slice(0, 8)}</span>
               <span>•</span>
-              <span className="truncate">{request.submittedBy}</span>
+              <span className="truncate">{detail.requesterName ?? 'unknown'}</span>
               <span>•</span>
-              <span>{request.submittedTime}</span>
+              <span>{formatTime(detail.createdAt)}</span>
             </div>
-            <h3 className="font-bold text-lg text-slate-900 leading-tight">{request.title}</h3>
+            <h3 className="font-bold text-lg text-slate-900 leading-tight">{detail.title}</h3>
             <div className="flex items-center gap-2 mt-3">
-              <Badge variant={badgeVariant(request.risk)}>{request.risk}</Badge>
-              <Badge variant={badgeVariant(request.status)}>{request.status}</Badge>
+              <Badge variant={badgeVariant(detail.targetKind)}>{detail.targetKind}</Badge>
+              {detail.action === 'delete' ? <Badge variant="red">delete</Badge> : null}
+              <Badge variant={badgeVariant(detail.status)}>{detail.status}</Badge>
             </div>
           </div>
         </div>
@@ -246,88 +447,82 @@ function DrawerHeader({ request, onClose }) {
   );
 }
 
-function SummaryTab({ request }) {
+function SummaryTab({ detail, onNavigate }) {
   return (
     <div className="space-y-5">
       <div>
-        <Label>What</Label>
-        <p className="text-sm text-slate-700 mt-1">{request.summary}</p>
-      </div>
-      <div className="grid grid-cols-2 gap-4">
-        <Field label="Scope" value={request.scope} />
-        <Field label="Approvers" value={request.approvers.join(', ')} />
-      </div>
-      <div>
-        <Label>Linked Configs</Label>
-        <div className="flex flex-wrap gap-2 mt-2">
-          {request.linkedConfigs.map((key) => (
-            <span key={key} className="font-mono text-xs px-2 py-1 rounded-md bg-slate-100 text-slate-700">
-              {key}
-            </span>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ImpactTab({ request }) {
-  const stats = [
-    { label: 'Projects', value: request.impact.projects, icon: FolderTree },
-    { label: 'Sites', value: request.impact.sites, icon: Database },
-    { label: 'Environments', value: request.impact.envs, icon: Layers },
-    { label: 'Shared', value: request.impact.shared ? 'Yes' : 'No', icon: Share2 },
-  ];
-
-  return (
-    <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3">
-        {stats.map((s) => (
-          <div key={s.label} className="p-3 rounded-lg border border-slate-100 bg-slate-50/50">
-            <div className="flex items-center gap-2 text-slate-500 text-xs mb-1">
-              <s.icon size={14} /> {s.label}
-            </div>
-            <p className="text-xl font-bold text-slate-900">{s.value}</p>
-          </div>
-        ))}
-      </div>
-
-      {request.risk === 'High Risk' ? (
-        <div className="p-3 rounded-lg bg-rose-50 border border-rose-100 flex gap-2">
-          <AlertTriangle className="text-rose-500 shrink-0 mt-0.5" size={16} />
-          <p className="text-xs text-rose-700 leading-relaxed">
-            This change affects a shared template lineage and will propagate to multiple production environments.
-          </p>
-        </div>
-      ) : null}
-
-      <div>
-        <Label>Source Context</Label>
-        <p className="text-xs text-slate-700 mt-2 p-3 rounded-lg border border-slate-100 bg-slate-50 leading-relaxed">
-          {request.sourceContext}
+        <Label>Why</Label>
+        <p className="text-sm text-slate-700 mt-1 whitespace-pre-wrap">
+          {detail.reason || 'No description provided.'}
         </p>
       </div>
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Target" value={detail.targetLabel} />
+        <Field
+          label="Reviewer"
+          value={detail.approverName ?? (detail.status === 'pending' ? 'Awaiting review' : '—')}
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Submitted by" value={detail.requesterName ?? 'unknown'} />
+        <Field
+          label="Reviewed"
+          value={detail.reviewedAt ? formatTime(detail.reviewedAt) : '—'}
+        />
+      </div>
+      <div>
+        <Label>Proposed changes</Label>
+        <p className="text-sm text-slate-700 mt-1 flex items-center gap-1.5">
+          <FileStack size={14} className="text-slate-400" />
+          {detail.diffs?.length ?? 0} key{(detail.diffs?.length ?? 0) === 1 ? '' : 's'} affected
+        </p>
+      </div>
+      {detail.status === 'approved' && detail.sessionId ? (
+        <button
+          onClick={() => onNavigate?.(PAGES.VERSIONS)}
+          className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1"
+        >
+          View in version history <ArrowRight size={12} />
+        </button>
+      ) : null}
     </div>
   );
 }
 
-function DiffTab({ request }) {
+function DiffTab({ detail }) {
+  if (!detail.diffs || detail.diffs.length === 0) {
+    return (
+      <p className="text-sm text-slate-400 text-center py-8">
+        This change request has no net changes.
+      </p>
+    );
+  }
+
   return (
     <div className="space-y-3">
-      {request.diffs.map((d) => (
-        <div key={d.key} className="rounded-lg border border-slate-200 overflow-hidden font-mono text-xs">
+      {detail.diffs.map((d) => (
+        <div
+          key={d.key}
+          className="rounded-lg border border-slate-200 overflow-hidden font-mono text-xs"
+        >
           <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold">
             {d.key}
           </div>
           <div className="flex bg-rose-50/50">
-            <div className="w-8 bg-rose-100/50 px-2 py-2 text-rose-400 border-r border-rose-100 text-right">-</div>
-            <div className="px-4 py-2 text-slate-500 line-through">{d.before}</div>
+            <div className="w-8 bg-rose-100/50 px-2 py-2 text-rose-400 border-r border-rose-100 text-right">
+              -
+            </div>
+            <div className="px-4 py-2 text-slate-500 line-through break-all">
+              {d.beforeDeleted ? '(deleted)' : d.before ?? '—'}
+            </div>
           </div>
           <div className="flex bg-emerald-50/50">
             <div className="w-8 bg-emerald-100/50 px-2 py-2 text-emerald-400 border-r border-emerald-100 text-right">
               +
             </div>
-            <div className="px-4 py-2 text-slate-900 font-bold">{d.after}</div>
+            <div className="px-4 py-2 text-slate-900 font-bold break-all">
+              {d.afterDeleted ? '(removed)' : d.after ?? '—'}
+            </div>
           </div>
         </div>
       ))}
@@ -335,55 +530,116 @@ function DiffTab({ request }) {
   );
 }
 
-function HistoryTab({ request }) {
-  return (
-    <div className="space-y-3">
-      {request.history.map((h, index) => {
-        const stateColor =
-          h.state === 'done'
-            ? 'bg-emerald-500 ring-emerald-100'
-            : h.state === 'rejected'
-            ? 'bg-rose-500 ring-rose-100'
-            : 'bg-amber-500 ring-amber-100';
+const EVENT_META = {
+  opened: { icon: GitPullRequest, tone: 'text-indigo-600', verb: 'opened this request' },
+  approved: { icon: CheckCircle2, tone: 'text-emerald-600', verb: 'approved this request' },
+  rejected: { icon: XCircle, tone: 'text-rose-600', verb: 'rejected this request' },
+};
 
-        return (
-          <div key={`${h.user}-${index}`} className="flex gap-3">
-            <div className="flex flex-col items-center">
-              <div className={`w-3 h-3 rounded-full ring-4 ${stateColor}`} />
-              {index < request.history.length - 1 ? <div className="w-0.5 flex-1 bg-slate-200" /> : null}
-            </div>
-            <div className="flex-1 pb-4">
-              <p className="text-sm font-semibold text-slate-900">{h.user}</p>
-              <p className="text-xs text-slate-600 mt-0.5">{h.action}</p>
-              {h.time ? (
-                <p className="text-xs text-slate-400 mt-1 flex items-center gap-1">
-                  <Clock size={11} /> {h.time}
-                </p>
-              ) : null}
-            </div>
+function ConversationTab({ detail, pending, canComment, onComment }) {
+  const [draft, setDraft] = useState('');
+
+  const submit = async () => {
+    const body = draft.trim();
+    if (!body || pending) return;
+    await onComment(body);
+    setDraft('');
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="space-y-3">
+        {(detail.comments ?? []).map((c) =>
+          c.eventType === 'comment' ? (
+            <CommentBubble key={c.id} comment={c} />
+          ) : (
+            <EventRow key={c.id} comment={c} />
+          ),
+        )}
+      </div>
+
+      {canComment ? (
+        <div className="border-t border-slate-100 pt-3">
+          <textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Add a comment..."
+            className="w-full p-2.5 rounded-lg border border-slate-200 text-sm h-20 resize-none focus:ring-2 focus:ring-indigo-500/20 focus:outline-none bg-white"
+          />
+          <div className="flex justify-end mt-2">
+            <button
+              onClick={submit}
+              disabled={pending || !draft.trim()}
+              className="px-4 py-2 rounded-lg text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2"
+            >
+              <MessageSquare size={14} /> Comment
+            </button>
           </div>
-        );
-      })}
+        </div>
+      ) : (
+        <div className="border-t border-slate-100 pt-3 text-xs text-slate-400">
+          Comments require writer or admin role.
+        </div>
+      )}
     </div>
   );
 }
 
-function ActionFooter({ onApprove }) {
+function CommentBubble({ comment }) {
   return (
-    <div className="border-t border-slate-200 bg-slate-50/50 p-4 space-y-3">
+    <div className="rounded-lg border border-slate-200 overflow-hidden">
+      <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-100 flex items-center gap-2 text-xs">
+        <span className="font-semibold text-slate-700">{comment.authorName ?? 'unknown'}</span>
+        <span className="text-slate-400">{formatTime(comment.createdAt)}</span>
+      </div>
+      <p className="px-3 py-2 text-sm text-slate-700 whitespace-pre-wrap">{comment.body}</p>
+    </div>
+  );
+}
+
+function EventRow({ comment }) {
+  const meta = EVENT_META[comment.eventType] ?? EVENT_META.opened;
+  const Icon = meta.icon;
+  return (
+    <div className="flex gap-2 items-start px-1">
+      <Icon size={14} className={`${meta.tone} mt-0.5 shrink-0`} />
+      <div className="text-xs text-slate-600">
+        <span className="font-semibold text-slate-800">{comment.authorName ?? 'unknown'}</span>{' '}
+        {meta.verb}
+        <span className="text-slate-400"> · {formatTime(comment.createdAt)}</span>
+        {comment.body ? (
+          <p className="mt-1 text-slate-700 whitespace-pre-wrap">{comment.body}</p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function ActionFooter({ pending, onApprove, onReject }) {
+  const [notes, setNotes] = useState('');
+
+  return (
+    <div className="border-t border-slate-200 bg-slate-50/50 p-4 space-y-3 shrink-0">
       <textarea
-        placeholder="Add a comment (optional)..."
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
+        placeholder="Add a review note (optional)..."
         className="w-full p-2.5 rounded-lg border border-slate-200 text-sm h-16 resize-none focus:ring-2 focus:ring-indigo-500/20 focus:outline-none bg-white"
       />
       <div className="flex gap-2">
-        <button className="flex-1 py-2.5 bg-white border border-rose-200 text-rose-600 rounded-lg text-sm font-bold hover:bg-rose-50 transition-colors">
-          Reject
+        <button
+          onClick={() => onReject(notes)}
+          disabled={pending}
+          className="flex-1 py-2.5 bg-white border border-rose-200 text-rose-600 rounded-lg text-sm font-bold hover:bg-rose-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+        >
+          <Trash2 size={15} /> Reject
         </button>
         <button
-          onClick={onApprove}
-          className="flex-1 py-2.5 bg-emerald-600 text-white rounded-lg text-sm font-bold hover:bg-emerald-700 shadow-sm flex items-center justify-center gap-2"
+          onClick={() => onApprove(notes)}
+          disabled={pending}
+          className="flex-1 py-2.5 bg-emerald-600 text-white rounded-lg text-sm font-bold hover:bg-emerald-700 shadow-sm flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          <CheckCircle2 size={16} /> Approve
+          <CheckCircle2 size={16} /> {pending ? 'Working...' : 'Approve & apply'}
         </button>
       </div>
     </div>
@@ -392,7 +648,9 @@ function ActionFooter({ onApprove }) {
 
 function Label({ children }) {
   return (
-    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">{children}</label>
+    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">
+      {children}
+    </label>
   );
 }
 

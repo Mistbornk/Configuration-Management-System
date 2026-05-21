@@ -5,8 +5,6 @@ import com.cloudnative.configuration.dto.TemplateCreateRequest;
 import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
 import com.cloudnative.configuration.dto.TemplateUpdateRequest;
 import com.cloudnative.project.ProjectConfigurationSourceRepository;
-import com.cloudnative.versioning.ChangeSession;
-import com.cloudnative.versioning.ChangeSessionType;
 import com.cloudnative.versioning.VersionHistoryService;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
@@ -98,19 +96,25 @@ public class JpaConfigurationService implements ConfigurationService {
     @Override
     @Transactional(readOnly = true)
     public List<Configuration> findTemplates() {
-        return configurationRepository.findByKindOrderByUpdatedAtDesc(ConfigurationKind.template);
+        return configurationRepository.findByKindAndDeletedAtIsNullOrderByUpdatedAtDesc(
+                ConfigurationKind.template);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Configuration findTemplateById(UUID id) {
-        return configurationRepository.findByIdAndKind(id, ConfigurationKind.template)
+        return configurationRepository.findByIdAndKindAndDeletedAtIsNull(id, ConfigurationKind.template)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Template not found"));
     }
 
     @Override
     @Transactional
-    public Configuration updateTemplate(UUID id, TemplateUpdateRequest request, UUID actorId) {
+    public Configuration applyTemplateUpdate(
+            UUID id,
+            TemplateUpdateRequest request,
+            UUID actorId,
+            UUID sessionId
+    ) {
         if (request.format() == ConfigurationFormat.properties) {
             throw new ResponseStatusException(BAD_REQUEST, "Template format must be yaml or json");
         }
@@ -121,27 +125,16 @@ public class JpaConfigurationService implements ConfigurationService {
 
         JsonNode nextParsedContent =
                 configurationContentParser.parse(request.format(), request.rawContent());
-        boolean contentChanged = !template.getRawContent().equals(request.rawContent())
-                || !template.getParsedContent().equals(nextParsedContent);
 
-        if (contentChanged) {
-            ChangeSession session = versionHistoryService.createSession(
-                    ChangeSessionType.direct,
-                    actorId,
-                    null,
-                    "Template: " + request.name(),
-                    null
-            );
-            versionHistoryService.recordTemplateSnapshot(
-                    session.getId(),
-                    template.getId(),
-                    template.getVersion(),
-                    template.getRawContent(),
-                    template.getParsedContent(),
-                    actorId
-            );
-            template.bumpVersion();
-        }
+        versionHistoryService.recordTemplateSnapshot(
+                sessionId,
+                template.getId(),
+                template.getVersion(),
+                template.getRawContent(),
+                template.getParsedContent(),
+                actorId
+        );
+        template.bumpVersion();
 
         template.updateTemplate(
                 request.name(),
@@ -157,13 +150,24 @@ public class JpaConfigurationService implements ConfigurationService {
 
     @Override
     @Transactional
-    public void deleteTemplate(UUID id) {
+    public Configuration applyTemplateDelete(UUID id, UUID actorId, UUID sessionId) {
         Configuration template = findTemplateById(id);
         if (projectConfigurationSourceRepository.existsByTemplateConfigId(id)) {
             throw new ResponseStatusException(CONFLICT, "Template is used by one or more projects");
         }
 
-        configurationRepository.delete(template);
+        versionHistoryService.recordTemplateSnapshot(
+                sessionId,
+                template.getId(),
+                template.getVersion(),
+                template.getRawContent(),
+                template.getParsedContent(),
+                actorId
+        );
+        template.bumpVersion();
+        template.markDeleted();
+
+        return template;
     }
 
     @Override

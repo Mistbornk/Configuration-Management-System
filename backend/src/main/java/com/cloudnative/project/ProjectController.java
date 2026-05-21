@@ -1,5 +1,7 @@
 package com.cloudnative.project;
 
+import com.cloudnative.identity.security.AuthenticatedUser;
+import com.cloudnative.identity.security.RoleGuard;
 import com.cloudnative.project.dto.ProjectCloneRequest;
 import com.cloudnative.project.dto.ProjectCreateRequest;
 import com.cloudnative.project.dto.ProjectResponse;
@@ -10,6 +12,7 @@ import com.cloudnative.project.dto.ProjectUpdateRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -27,9 +30,11 @@ import java.util.UUID;
 @RequestMapping("/api/projects")
 public class ProjectController {
     private final ProjectCompositionService projectCompositionService;
+    private final RoleGuard roleGuard;
 
-    public ProjectController(ProjectCompositionService projectCompositionService) {
+    public ProjectController(ProjectCompositionService projectCompositionService, RoleGuard roleGuard) {
         this.projectCompositionService = projectCompositionService;
+        this.roleGuard = roleGuard;
     }
 
     @GetMapping
@@ -38,7 +43,11 @@ public class ProjectController {
     }
 
     @PostMapping
-    public ResponseEntity<ProjectResponse> create(@Valid @RequestBody ProjectCreateRequest request) {
+    public ResponseEntity<ProjectResponse> create(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+            @Valid @RequestBody ProjectCreateRequest request
+    ) {
+        roleGuard.requireWriterOrAdmin(authenticatedUser);
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(projectCompositionService.create(request));
@@ -59,31 +68,41 @@ public class ProjectController {
 
     @PutMapping("/{id}/templates")
     public ProjectResponse updateTemplates(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @PathVariable UUID id,
             @RequestBody ProjectTemplateSelectionRequest request
     ) {
+        roleGuard.requireWriterOrAdmin(authenticatedUser);
         return projectCompositionService.updateTemplates(id, request);
     }
 
     @PatchMapping("/{id}")
     public ProjectResponse update(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @PathVariable UUID id,
             @Valid @RequestBody ProjectUpdateRequest request
     ) {
+        roleGuard.requireWriterOrAdmin(authenticatedUser);
         return projectCompositionService.update(id, request);
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(@PathVariable UUID id) {
+    public ResponseEntity<Void> delete(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+            @PathVariable UUID id
+    ) {
+        roleGuard.requireWriterOrAdmin(authenticatedUser);
         projectCompositionService.delete(id);
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{id}/clone")
     public ResponseEntity<ProjectResponse> clone(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @PathVariable UUID id,
             @Valid @RequestBody ProjectCloneRequest request
     ) {
+        roleGuard.requireWriterOrAdmin(authenticatedUser);
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(projectCompositionService.cloneProject(id, request));
@@ -91,9 +110,11 @@ public class ProjectController {
 
     @PostMapping("/{id}/scopes")
     public ResponseEntity<ProjectResponse> addScope(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @PathVariable UUID id,
             @Valid @RequestBody ProjectScopeCreateRequest request
     ) {
+        roleGuard.requireWriterOrAdmin(authenticatedUser);
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(projectCompositionService.addScope(id, request));
@@ -101,9 +122,11 @@ public class ProjectController {
 
     @DeleteMapping("/{projectId}/scopes/{scopeId}")
     public ProjectResponse removeScope(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @PathVariable UUID projectId,
             @PathVariable UUID scopeId
     ) {
+        roleGuard.requireWriterOrAdmin(authenticatedUser);
         return projectCompositionService.removeScope(projectId, scopeId);
     }
 }

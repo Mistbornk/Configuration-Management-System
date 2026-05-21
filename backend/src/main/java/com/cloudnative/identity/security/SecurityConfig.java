@@ -46,7 +46,6 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR, DispatcherType.FORWARD).permitAll()
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/api/auth/register", "/api/auth/login").permitAll()
-                        .requestMatchers("/api/configurations/**").permitAll()
                         .requestMatchers("/api/system/instance").permitAll()
                         .anyRequest().authenticated()
                 )

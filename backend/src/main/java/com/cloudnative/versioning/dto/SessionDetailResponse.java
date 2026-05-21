@@ -21,6 +21,7 @@ public record SessionDetailResponse(
         UUID resourceId,
         Integer versionFrom,
         Integer versionTo,
-        List<SessionChangeResponse> changes
+        List<SessionChangeResponse> changes,
+        boolean templateDeleted
 ) {
 }
