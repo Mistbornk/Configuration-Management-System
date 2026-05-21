@@ -24,7 +24,7 @@ import scrollbar from '../styles/scrollbar.module.css';
 
 const TABS = [
   { id: 'definition', label: 'Definition', icon: FileCode },
-  { id: 'impact', label: 'Override Impact', icon: Activity },
+  { id: 'impact', label: 'Impacted Files', icon: Activity },
 ];
 
 export function Templates({
@@ -65,11 +65,17 @@ export function Templates({
     ? templates.find((t) => t.id === selectedTemplate.id) ?? null
     : null;
 
+  const templateTypeSummaries = useMemo(
+    () => buildTemplateTypeSummaries(templateTypes, templates),
+    [templateTypes, templates],
+  );
+  const selectedTypeSummary = templateTypeSummaries.find((type) => type.id === typeFilter) ?? null;
+
   const filteredTemplates = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     return templates.filter((template) => {
       const parsedContent = JSON.stringify(template.parsedContent ?? {});
-      const matchesType = typeFilter === 'all' || template.templateType?.id === typeFilter;
+      const matchesType = typeFilter === 'all' || getTemplateTypeId(template.templateType) === typeFilter;
       const matchesQuery = !normalizedQuery || [
         template.name,
         template.templateType?.name,
@@ -84,6 +90,25 @@ export function Templates({
       return matchesType && matchesQuery;
     });
   }, [query, templates, typeFilter]);
+
+  const libraryStats = useMemo(() => {
+    const scopedTemplates = typeFilter === 'all'
+      ? templates
+      : templates.filter((template) => getTemplateTypeId(template.templateType) === typeFilter);
+    const typeCount = typeFilter === 'all'
+      ? new Set(templates.map((template) => getTemplateTypeId(template.templateType)).filter(Boolean)).size
+      : 1;
+    const activeCount = scopedTemplates.filter((template) => String(template.status).toLowerCase() === 'active').length;
+    const warningCount = scopedTemplates.filter((template) => template.keyConsistency && !template.keyConsistency.consistent).length;
+    const formatCount = new Set(scopedTemplates.map((template) => template.format).filter(Boolean)).size;
+    return [
+      { label: typeFilter === 'all' ? 'Templates' : 'Variants', value: scopedTemplates.length },
+      { label: 'Types', value: typeCount },
+      { label: 'Active', value: activeCount },
+      { label: 'Warnings', value: warningCount },
+      { label: 'Formats', value: formatCount },
+    ];
+  }, [templates, typeFilter]);
 
   useEffect(() => {
     if (!selected?.id || activeTab !== 'impact' || !onFetchTemplateImpact) return;
@@ -194,8 +219,10 @@ export function Templates({
   return (
     <div className="relative h-full">
       <SectionHeader
-        title="Configuration Templates"
-        description="Create and inspect reusable config fragments that projects can compose later."
+        title="Template Library"
+        description={selectedTypeSummary
+          ? `${selectedTypeSummary.name}: ${selectedTypeSummary.description ?? 'Review variants for this template type.'}`
+          : 'Choose a template type first, then inspect or manage the variants under that type.'}
         actions={
           <>
             <button
@@ -228,6 +255,48 @@ export function Templates({
         }
       />
 
+      <Card className="mb-4 overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-100 bg-slate-50">
+          <p className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest">
+            Step 1
+          </p>
+          <h3 className="text-sm font-bold text-slate-900 mt-1">Choose Template Type</h3>
+          <p className="text-xs text-slate-500 mt-1">
+            Each type represents one config component. Pick a type to see the value variants that belong to it.
+          </p>
+        </div>
+        <div className="p-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+          <TemplateTypeCard
+            active={typeFilter === 'all'}
+            name="All Template Types"
+            description="Show every reusable template variant."
+            count={templates.length}
+            warningCount={templates.filter((template) => template.keyConsistency && !template.keyConsistency.consistent).length}
+            onClick={() => setTypeFilter('all')}
+          />
+          {templateTypeSummaries.map((type) => (
+            <TemplateTypeCard
+              key={type.id}
+              active={typeFilter === type.id}
+              name={type.name}
+              description={type.description}
+              count={type.count}
+              warningCount={type.warningCount}
+              onClick={() => setTypeFilter(type.id)}
+            />
+          ))}
+        </div>
+      </Card>
+
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-4">
+        {libraryStats.map((stat) => (
+          <Card key={stat.label} className="p-4">
+            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{stat.label}</p>
+            <p className="mt-1 text-2xl font-bold text-slate-900">{stat.value}</p>
+          </Card>
+        ))}
+      </div>
+
       <Card className="mb-6 p-3 flex flex-wrap gap-3 items-center bg-slate-50/50">
         <div className="relative flex-1 min-w-[280px]">
           <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
@@ -235,24 +304,13 @@ export function Templates({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             type="text"
-            placeholder="Search templates by name, format, status, raw content, or parsed content..."
+            placeholder="Search templates by name, type, status, raw content, or parsed content..."
             className="w-full pl-9 pr-4 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
           />
         </div>
-        <div className="flex gap-2 flex-wrap">
-          <select
-            value={typeFilter}
-            onChange={(event) => setTypeFilter(event.target.value)}
-            className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-          >
-            <option value="all">All template types</option>
-            {templateTypes.map((type) => (
-              <option key={type.id} value={type.id}>
-                {type.name}
-              </option>
-            ))}
-          </select>
-        </div>
+        <Badge variant={selectedTypeSummary ? 'blue' : 'neutral'}>
+          {selectedTypeSummary ? selectedTypeSummary.name : 'All types'}
+        </Badge>
       </Card>
       {templateTypesError ? (
         <p className="mb-4 text-xs text-rose-600 bg-rose-50 border border-rose-100 rounded-lg px-3 py-2">
@@ -311,7 +369,9 @@ export function Templates({
                     </div>
                     <div>
                       <p className="font-semibold text-slate-900">{template.name}</p>
-                      <p className="text-xs text-slate-500 truncate max-w-[320px]">{template.description}</p>
+                      <p className="text-xs text-slate-500 truncate max-w-[320px]">
+                        {template.templateType?.name ?? 'Untyped'} variant · {String(template.format ?? '').toUpperCase()}
+                      </p>
                       {template.keyConsistency && !template.keyConsistency.consistent ? (
                         <p className="text-[11px] text-amber-600 mt-1 flex items-center gap-1">
                           <AlertTriangle size={11} /> Key mismatch vs {template.keyConsistency.baselineTemplateName}
@@ -421,6 +481,34 @@ export function Templates({
   );
 }
 
+function TemplateTypeCard({ active, name, description, count, warningCount, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`text-left rounded-xl border p-4 transition-all ${
+        active
+          ? 'border-indigo-200 bg-indigo-50 shadow-sm ring-2 ring-indigo-100'
+          : 'border-slate-200 bg-white hover:border-indigo-200 hover:bg-slate-50'
+      }`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-slate-900 truncate">{name}</p>
+          <p className="mt-1 text-xs text-slate-500 line-clamp-2">
+            {description || 'Template variants that share the same expected key shape.'}
+          </p>
+        </div>
+        <div className={`w-2.5 h-2.5 rounded-full mt-1.5 ${active ? 'bg-indigo-600' : 'bg-slate-300'}`} />
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <Badge variant={active ? 'indigo' : 'neutral'}>{count} variants</Badge>
+        {warningCount > 0 ? <Badge variant="orange">{warningCount} warnings</Badge> : <Badge variant="green">keys ok</Badge>}
+      </div>
+    </button>
+  );
+}
+
 function TemplateDetailModal({
   template,
   projects = [],
@@ -497,14 +585,17 @@ function TemplateDetailHeader({
     <div className="p-6 border-b border-slate-100 shrink-0">
       <div className="flex items-start justify-between mb-4">
         <div className="flex items-center gap-3">
-          <div className="p-3 rounded-xl bg-indigo-600 text-white shadow-lg shadow-indigo-100">
-            <Box size={24} />
+          <div className="p-3 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100">
+            <Box size={22} />
           </div>
           <div>
             <h3 className="font-bold text-xl text-slate-900 leading-tight">{template.name}</h3>
-            <p className="text-xs text-slate-500 mt-1">
-              ID: <span className="font-mono uppercase">{template.id}</span> • Updated {template.updatedAt}
-            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Badge variant="blue">{template.templateType?.name ?? 'Untyped'}</Badge>
+              <Badge variant="neutral">{String(template.format ?? '').toUpperCase()}</Badge>
+              <Badge variant={badgeVariant(template.status)}>{template.status}</Badge>
+              <span className="text-xs text-slate-500">Updated {formatDateTimeToSecond(template.updatedAt)}</span>
+            </div>
           </div>
         </div>
         <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-md transition-colors">
@@ -512,9 +603,11 @@ function TemplateDetailHeader({
         </button>
       </div>
 
-      <p className="text-sm text-slate-600 mb-6 bg-slate-50 p-3 rounded-lg border border-slate-100">
-        {template.description}
-      </p>
+      {template.description ? (
+        <p className="text-sm text-slate-600 mb-6 bg-slate-50 p-3 rounded-lg border border-slate-100">
+          {template.description}
+        </p>
+      ) : null}
 
       {actionError ? (
         <p className="mb-4 text-xs text-rose-600 bg-rose-50 border border-rose-100 rounded-lg px-3 py-2">
@@ -596,8 +689,7 @@ function TemplateTabBody({
             <TemplateMeta label="Format" value={template.format} />
             <TemplateMeta label="Type" value={template.templateType?.name} />
             <TemplateMeta label="Version" value={`v${template.version}`} />
-            <TemplateMeta label="Created" value={formatDateTime(template.createdAt)} />
-            <TemplateMeta label="Updated" value={formatDateTime(template.updatedAt)} />
+            <TemplateMeta label="Updated" value={formatDateTimeToSecond(template.updatedAt)} />
           </div>
 
           {template.keyConsistency && !template.keyConsistency.consistent ? (
@@ -635,7 +727,7 @@ function TemplateTabBody({
           <section className="space-y-2">
             <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-widest px-1">
               <span>Parsed content</span>
-              <span>{template.keysCount} leaf keys</span>
+              <span>{template.keysCount} values</span>
             </div>
             <pre className="min-h-40 p-4 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs leading-relaxed overflow-x-auto whitespace-pre-wrap">
               {formatParsedContent(template.parsedContent)}
@@ -644,12 +736,12 @@ function TemplateTabBody({
 
           <section className="space-y-3">
             <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-widest px-1">
-              <span>Detected leaf keys</span>
+              <span>Detected values</span>
               <span>Fragment preview</span>
             </div>
             {template.keys.length === 0 ? (
               <p className="p-4 rounded-lg border border-dashed border-slate-200 text-center text-xs text-slate-400">
-                No leaf keys detected in parsed content.
+                No values detected in parsed content.
               </p>
             ) : (
               template.keys.map((item) => (
@@ -686,6 +778,13 @@ function TemplateImpactView({ template, impact, loading, error, exact }) {
   const impactedFileCount = impact.reduce((sum, item) => sum + item.environments.length, 0);
   const exactScopeCount = impact.reduce((sum, item) => sum + item.environments.length, 0);
 
+  useEffect(() => {
+    if (projectGroups.length === 1) {
+      setExpandedProjects(new Set([projectGroups[0].key]));
+      setExpandedFactories(new Set(projectGroups[0].factories.map((factory) => factory.key)));
+    }
+  }, [projectGroups]);
+
   const toggleProject = (key) => {
     setExpandedProjects((current) => {
       const next = new Set(current);
@@ -714,15 +813,22 @@ function TemplateImpactView({ template, impact, loading, error, exact }) {
     <div className="space-y-5">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <TemplateMeta label="Impacted Files" value={impactedFileCount} />
-        <TemplateMeta label="Factory / Env Matches" value={exactScopeCount} />
+        <TemplateMeta label="Scope Matches" value={exactScopeCount} />
         <TemplateMeta label="Template Type" value={template.templateType?.name} />
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <p className="text-sm font-bold text-slate-900">Where this template is used</p>
+        <p className="mt-1 text-xs text-slate-500">
+          Expand a project, then a factory/site, to see the exact environments that reference this template.
+        </p>
       </div>
 
       {loading ? (
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
           <Activity size={24} className="mx-auto text-indigo-300 animate-pulse" />
           <p className="mt-3 text-sm font-bold text-slate-700">Loading impact...</p>
-          <p className="mt-1 text-xs text-slate-500">Checking Project, Factory/Site, and Environment usage.</p>
+          <p className="mt-1 text-xs text-slate-500">Checking project, factory/site, and environment usage.</p>
         </div>
       ) : null}
 
@@ -730,7 +836,7 @@ function TemplateImpactView({ template, impact, loading, error, exact }) {
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 flex gap-3">
           <AlertTriangle size={18} className="text-amber-600 shrink-0 mt-0.5" />
           <div>
-            <p className="text-sm font-bold text-amber-900">Could not load exact impact</p>
+            <p className="text-sm font-bold text-amber-900">Could not load exact impacted files</p>
             <p className="mt-1 text-xs text-amber-800">{error}</p>
           </div>
         </div>
@@ -741,7 +847,7 @@ function TemplateImpactView({ template, impact, loading, error, exact }) {
           <Activity size={24} className="mx-auto text-slate-300" />
           <p className="mt-3 text-sm font-bold text-slate-700">No project usage found</p>
           <p className="mt-1 text-xs text-slate-500">
-            This template is not currently referenced by Project template selections.
+            This template is not currently referenced by project scope template selections.
           </p>
         </div>
       ) : null}
@@ -764,7 +870,7 @@ function TemplateImpactView({ template, impact, loading, error, exact }) {
       {!exact && !loading ? (
         <div className="rounded-lg border border-blue-100 bg-blue-50 p-3">
           <p className="text-xs leading-relaxed text-blue-800">
-            This is a fallback view from currently loaded Project data. Exact Factory/Site and Environment usage appears when the impact API is available.
+            This is a fallback view from currently loaded project data. Exact factory/site and environment usage appears when the impact API is available.
           </p>
         </div>
       ) : null}
@@ -1012,6 +1118,48 @@ function formatDateTimeToSecond(value) {
   });
 }
 
+function buildTemplateTypeSummaries(templateTypes, templates) {
+  const summaries = new Map();
+
+  templateTypes.forEach((type) => {
+    const id = getTemplateTypeId(type);
+    if (!id) return;
+    summaries.set(id, {
+      id,
+      name: type.name ?? type.code ?? 'Untitled type',
+      description: type.description,
+      count: 0,
+      warningCount: 0,
+    });
+  });
+
+  templates.forEach((template) => {
+    const id = getTemplateTypeId(template.templateType);
+    if (!id) return;
+    if (!summaries.has(id)) {
+      summaries.set(id, {
+        id,
+        name: template.templateType?.name ?? template.templateType?.code ?? 'Untitled type',
+        description: template.templateType?.description,
+        count: 0,
+        warningCount: 0,
+      });
+    }
+    const summary = summaries.get(id);
+    summary.count += 1;
+    if (template.keyConsistency && !template.keyConsistency.consistent) {
+      summary.warningCount += 1;
+    }
+  });
+
+  return Array.from(summaries.values()).sort((left, right) => left.name.localeCompare(right.name));
+}
+
+function getTemplateTypeId(type) {
+  const id = type?.id ?? type?.code ?? type?.name;
+  return id == null ? null : String(id);
+}
+
 function buildTemplateImpact(projects, template) {
   const templateId = normalizeId(template.id);
   const templateName = template.name;
@@ -1235,7 +1383,7 @@ function ImportTemplateModal({ onClose, onCreate, templateTypes, templates }) {
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 20, scale: 0.97 }}
         transition={{ type: 'spring', damping: 28, stiffness: 260 }}
-        className="fixed inset-x-0 top-[7vh] mx-auto w-[min(920px,92vw)] max-h-[86vh] bg-white rounded-2xl shadow-2xl z-50 flex flex-col overflow-hidden"
+        className="fixed inset-x-0 top-[4vh] mx-auto w-[min(1120px,96vw)] max-h-[92vh] bg-white rounded-2xl shadow-2xl z-50 flex flex-col overflow-hidden"
       >
         <div className="px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -1511,7 +1659,7 @@ function TemplateFormModal({ mode = 'create', initialTemplate = null, onClose, o
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 20, scale: 0.97 }}
         transition={{ type: 'spring', damping: 28, stiffness: 260 }}
-        className="fixed inset-x-0 top-[12vh] mx-auto w-[min(760px,92vw)] max-h-[82vh] bg-white rounded-2xl shadow-2xl z-50 flex flex-col overflow-hidden"
+        className="fixed inset-x-0 top-[4vh] mx-auto w-[min(1120px,96vw)] max-h-[92vh] bg-white rounded-2xl shadow-2xl z-50 flex flex-col overflow-hidden"
       >
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-white">
           <div className="flex items-center gap-3">
