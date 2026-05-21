@@ -17,12 +17,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.UUID;
-
-import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 @RestController
 @RequestMapping("/api/change-requests")
@@ -61,7 +58,7 @@ public class ChangeRequestController {
             @PathVariable UUID id,
             @RequestBody(required = false) DecisionRequest request
     ) {
-        UUID approverId = requireAuth(authenticatedUser);
+        UUID approverId = roleGuard.requireApproverOrAdmin(authenticatedUser);
         return changeRequestService.approve(id, approverId, request == null ? null : request.notes());
     }
 
@@ -71,7 +68,7 @@ public class ChangeRequestController {
             @PathVariable UUID id,
             @RequestBody(required = false) DecisionRequest request
     ) {
-        UUID approverId = requireAuth(authenticatedUser);
+        UUID approverId = roleGuard.requireApproverOrAdmin(authenticatedUser);
         return changeRequestService.reject(id, approverId, request == null ? null : request.notes());
     }
 
@@ -83,12 +80,5 @@ public class ChangeRequestController {
     ) {
         UUID authorId = roleGuard.requireWriterOrAdmin(authenticatedUser);
         return changeRequestService.comment(id, authorId, request.body());
-    }
-
-    private UUID requireAuth(AuthenticatedUser authenticatedUser) {
-        if (authenticatedUser == null) {
-            throw new ResponseStatusException(UNAUTHORIZED, "missing authentication");
-        }
-        return authenticatedUser.userId();
     }
 }
