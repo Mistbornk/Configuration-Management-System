@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @RestController
@@ -46,12 +47,9 @@ public class VersionHistoryController {
             @PathVariable UUID id,
             @RequestBody(required = false) RollbackRequest request
     ) {
+        UUID actorId = requireWriterForSession(authenticatedUser, id);
         String notes = request == null ? null : request.notes();
-        UUID newSessionId = versionHistoryService.rollback(
-                id,
-                roleGuard.requireWriterOrAdmin(authenticatedUser),
-                notes
-        );
+        UUID newSessionId = versionHistoryService.rollback(id, actorId, notes);
         return new RollbackResponse(newSessionId);
     }
 
@@ -61,10 +59,25 @@ public class VersionHistoryController {
             @PathVariable UUID id,
             @RequestBody(required = false) RestoreRequest request
     ) {
+        UUID actorId = requireWriterForSession(authenticatedUser, id);
         VersionHistoryService.RestoreResult result = versionHistoryService.restoreSessionState(
                 id, request == null ? null : request.target(),
-                roleGuard.requireWriterOrAdmin(authenticatedUser),
+                actorId,
                 request == null ? null : request.notes());
         return new RestoreResponse(result.newSessionId(), result.changed(), result.message());
+    }
+
+    // Sessions touching override rows must be gated per the projects those rows belong to.
+    // Template-only sessions (no override rows) fall back to the global gate because templates are platform-wide.
+    private UUID requireWriterForSession(AuthenticatedUser user, UUID sessionId) {
+        UUID actorId = roleGuard.requireAuthenticated(user);
+        Set<UUID> projectIds = versionHistoryService.findSessionProjectIds(sessionId);
+        if (projectIds.isEmpty()) {
+            return roleGuard.requireWriterOrAdmin(user);
+        }
+        for (UUID projectId : projectIds) {
+            roleGuard.requireWriterOrAdminFor(user, projectId);
+        }
+        return actorId;
     }
 }

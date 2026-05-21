@@ -132,6 +132,11 @@ public class ChangeRequestService {
     }
 
     @Transactional(readOnly = true)
+    public UUID findProjectId(UUID id) {
+        return require(id).getProjectId();
+    }
+
+    @Transactional(readOnly = true)
     public ChangeRequestDetailResponse detail(UUID id) {
         ChangeRequest request = require(id);
 

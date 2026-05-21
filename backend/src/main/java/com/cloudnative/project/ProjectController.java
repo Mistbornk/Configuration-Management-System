@@ -72,7 +72,7 @@ public class ProjectController {
             @PathVariable UUID id,
             @RequestBody ProjectTemplateSelectionRequest request
     ) {
-        roleGuard.requireWriterOrAdmin(authenticatedUser);
+        roleGuard.requireWriterOrAdminFor(authenticatedUser, id);
         return projectCompositionService.updateTemplates(id, request);
     }
 
@@ -82,7 +82,7 @@ public class ProjectController {
             @PathVariable UUID id,
             @Valid @RequestBody ProjectUpdateRequest request
     ) {
-        roleGuard.requireWriterOrAdmin(authenticatedUser);
+        roleGuard.requireWriterOrAdminFor(authenticatedUser, id);
         return projectCompositionService.update(id, request);
     }
 
@@ -91,7 +91,7 @@ public class ProjectController {
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @PathVariable UUID id
     ) {
-        roleGuard.requireWriterOrAdmin(authenticatedUser);
+        roleGuard.requireWriterOrAdminFor(authenticatedUser, id);
         projectCompositionService.delete(id);
         return ResponseEntity.noContent().build();
     }
@@ -102,6 +102,7 @@ public class ProjectController {
             @PathVariable UUID id,
             @Valid @RequestBody ProjectCloneRequest request
     ) {
+        // Clone creates a brand-new project; require global writer/admin rather than scoping to the source.
         roleGuard.requireWriterOrAdmin(authenticatedUser);
         return ResponseEntity
                 .status(HttpStatus.CREATED)
@@ -114,7 +115,7 @@ public class ProjectController {
             @PathVariable UUID id,
             @Valid @RequestBody ProjectScopeCreateRequest request
     ) {
-        roleGuard.requireWriterOrAdmin(authenticatedUser);
+        roleGuard.requireWriterOrAdminFor(authenticatedUser, id);
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(projectCompositionService.addScope(id, request));
@@ -126,7 +127,7 @@ public class ProjectController {
             @PathVariable UUID projectId,
             @PathVariable UUID scopeId
     ) {
-        roleGuard.requireWriterOrAdmin(authenticatedUser);
+        roleGuard.requireWriterOrAdminFor(authenticatedUser, projectId);
         return projectCompositionService.removeScope(projectId, scopeId);
     }
 }
