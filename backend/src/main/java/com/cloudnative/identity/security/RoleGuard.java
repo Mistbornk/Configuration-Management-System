@@ -6,7 +6,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.EnumSet;
-import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -15,6 +14,9 @@ import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 @Component
 public class RoleGuard {
+    private static final Set<UserRole> WRITER_OR_ADMIN = EnumSet.of(UserRole.writer, UserRole.admin);
+    private static final Set<UserRole> APPROVER_OR_ADMIN = EnumSet.of(UserRole.approver, UserRole.admin);
+
     private final UserRoleAssignmentRepository userRoleAssignmentRepository;
 
     public RoleGuard(UserRoleAssignmentRepository userRoleAssignmentRepository) {
@@ -30,7 +32,7 @@ public class RoleGuard {
 
     public UUID requireWriterOrAdmin(AuthenticatedUser authenticatedUser) {
         UUID userId = requireAuthenticated(authenticatedUser);
-        if (!hasGlobalRole(userId, UserRole.writer, UserRole.admin)) {
+        if (!hasRoleCovering(userId, null, WRITER_OR_ADMIN)) {
             throw new ResponseStatusException(FORBIDDEN, "writer or admin role is required");
         }
         return userId;
@@ -38,7 +40,7 @@ public class RoleGuard {
 
     public UUID requireApproverOrAdmin(AuthenticatedUser authenticatedUser) {
         UUID userId = requireAuthenticated(authenticatedUser);
-        if (!hasGlobalRole(userId, UserRole.approver, UserRole.admin)) {
+        if (!hasRoleCovering(userId, null, APPROVER_OR_ADMIN)) {
             throw new ResponseStatusException(FORBIDDEN, "approver or admin role is required");
         }
         return userId;
@@ -46,7 +48,7 @@ public class RoleGuard {
 
     public UUID requireWriterOrAdminFor(AuthenticatedUser authenticatedUser, UUID projectId) {
         UUID userId = requireAuthenticated(authenticatedUser);
-        if (!hasRoleCoveringProject(userId, projectId, UserRole.writer, UserRole.admin)) {
+        if (!hasRoleCovering(userId, projectId, WRITER_OR_ADMIN)) {
             throw new ResponseStatusException(FORBIDDEN, "writer or admin role for this project is required");
         }
         return userId;
@@ -54,38 +56,20 @@ public class RoleGuard {
 
     public UUID requireApproverOrAdminFor(AuthenticatedUser authenticatedUser, UUID projectId) {
         UUID userId = requireAuthenticated(authenticatedUser);
-        if (!hasRoleCoveringProject(userId, projectId, UserRole.approver, UserRole.admin)) {
+        if (!hasRoleCovering(userId, projectId, APPROVER_OR_ADMIN)) {
             throw new ResponseStatusException(FORBIDDEN, "approver or admin role for this project is required");
         }
         return userId;
     }
 
-    public boolean hasAnyRole(UUID userId, UserRole... roles) {
-        for (UserRole role : roles) {
-            if (userRoleAssignmentRepository.existsByUserIdAndRole(userId, role)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean hasGlobalRole(UUID userId, UserRole... acceptedRoles) {
-        Set<UserRole> accepted = EnumSet.copyOf(List.of(acceptedRoles));
+    // A binding covers a request if its role is accepted AND its scope covers the requested project.
+    // Admin role is treated as platform-wide regardless of binding scope.
+    // A null `projectId` argument means "global check" — only project_id-null bindings cover it.
+    private boolean hasRoleCovering(UUID userId, UUID projectId, Set<UserRole> acceptedRoles) {
         return userRoleAssignmentRepository.findAllByUserId(userId).stream().anyMatch(assignment -> {
-            if (!accepted.contains(assignment.getRole())) return false;
-            // admin is platform-level regardless of how the binding was stored
-            if (assignment.getRole() == UserRole.admin) return true;
-            return assignment.getProjectId() == null;
-        });
-    }
-
-    private boolean hasRoleCoveringProject(UUID userId, UUID projectId, UserRole... acceptedRoles) {
-        Set<UserRole> accepted = EnumSet.copyOf(List.of(acceptedRoles));
-        return userRoleAssignmentRepository.findAllByUserId(userId).stream().anyMatch(assignment -> {
-            if (!accepted.contains(assignment.getRole())) return false;
+            if (!acceptedRoles.contains(assignment.getRole())) return false;
             if (assignment.getRole() == UserRole.admin) return true;
             UUID bindingProject = assignment.getProjectId();
-            // global binding covers any project; project binding must match
             return bindingProject == null || bindingProject.equals(projectId);
         });
     }
