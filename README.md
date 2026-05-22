@@ -167,6 +167,9 @@ The detailed explanation and Docker-related notes live in [backend/README.md](ba
 - [backend/README.md](backend/README.md)
   Backend setup, PostgreSQL, Flyway, local testing, and coverage
 
+- [docs/security-scanning.md](docs/security-scanning.md)
+  Manual dependency vulnerability scanning commands for frontend and backend
+
 ## CI
 
 GitHub Actions runs separate frontend and backend jobs from [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
