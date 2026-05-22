@@ -67,6 +67,9 @@ public class Configuration {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    @Column(name = "deleted_at")
+    private LocalDateTime deletedAt;
+
     protected Configuration() {
     }
 
@@ -131,10 +134,19 @@ public class Configuration {
     public void restoreTemplateContent(String rawContent, JsonNode parsedContent) {
         this.rawContent = rawContent;
         this.parsedContent = parsedContent;
+        this.deletedAt = null;
     }
 
     public void archive() {
         this.status = ConfigurationStatus.archived;
+    }
+
+    public void markDeleted() {
+        this.deletedAt = LocalDateTime.now();
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
     }
 
     public void bumpVersion() {
@@ -187,5 +199,9 @@ public class Configuration {
 
     public LocalDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    public LocalDateTime getDeletedAt() {
+        return deletedAt;
     }
 }

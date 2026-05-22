@@ -170,11 +170,13 @@ public class VersionHistoryService {
         return sessions.stream().map(session -> {
             int changeCount;
             List<String> scopeNames;
+            boolean templateDeleted = false;
 
             ConfigurationSnapshot snapshot = snapshotBySession.get(session.getId());
             if (snapshot != null) {
                 Configuration config = configsById.get(snapshot.getConfigurationId());
                 String templateName = config == null ? "Unknown template" : config.getName();
+                templateDeleted = isTemplateDeleted(snapshot, snapshotsByConfig, configsById);
                 JsonNode afterContent = afterContent(snapshot, snapshotsByConfig, configsById);
                 changeCount = countChangedKeys(snapshot.getParsedContent(), afterContent);
                 scopeNames = List.of(templateName);
@@ -197,7 +199,8 @@ public class VersionHistoryService {
                     session.getCrId(),
                     session.getCreatedAt(),
                     changeCount,
-                    scopeNames
+                    scopeNames,
+                    templateDeleted
             );
         }).toList();
     }
@@ -218,6 +221,13 @@ public class VersionHistoryService {
             return templateSessionDetail(session, actorName, snapshot.get());
         }
         return overrideSessionDetail(session, actorName);
+    }
+
+    @Transactional(readOnly = true)
+    public Set<UUID> findSessionProjectIds(UUID sessionId) {
+        return overrideHistoryRepository.findBySessionId(sessionId).stream()
+                .map(ConfigurationOverrideHistory::getProjectId)
+                .collect(Collectors.toSet());
     }
 
     @Transactional
@@ -324,7 +334,8 @@ public class VersionHistoryService {
 
         boolean contentChanged = !template.getRawContent().equals(targetState.rawContent())
                 || !template.getParsedContent().equals(targetState.parsedContent());
-        if (!contentChanged) {
+        boolean deletionStateChanged = template.isDeleted() && target == RestoreTarget.before;
+        if (!contentChanged && !deletionStateChanged) {
             return RestoreResult.noChange("Template already matches selected version");
         }
 
@@ -402,7 +413,8 @@ public class VersionHistoryService {
                 null,
                 null,
                 null,
-                changes
+                changes,
+                false
         );
     }
 
@@ -417,15 +429,23 @@ public class VersionHistoryService {
         boolean stillApplied = next.isEmpty();
         UUID supersededBy = next.map(ConfigurationSnapshot::getSessionId).orElse(null);
         Optional<Configuration> template = configurationRepository.findById(snapshot.getConfigurationId());
+        boolean templateDeleted = next.isEmpty()
+                && template.map(Configuration::isDeleted).orElse(false);
 
-        TemplateVersionState afterState = next
-                .map(this::snapshotState)
-                .orElseGet(() -> template
-                        .map(current -> new TemplateVersionState(
-                                current.getVersion(),
-                                current.getRawContent(),
-                                current.getParsedContent()))
-                        .orElseGet(() -> snapshotState(snapshot)));
+        TemplateVersionState afterState;
+        if (next.isPresent()) {
+            afterState = snapshotState(next.get());
+        } else if (templateDeleted) {
+            afterState = new TemplateVersionState(
+                    template.get().getVersion(), "", objectMapper.createObjectNode());
+        } else if (template.isPresent()) {
+            afterState = new TemplateVersionState(
+                    template.get().getVersion(),
+                    template.get().getRawContent(),
+                    template.get().getParsedContent());
+        } else {
+            afterState = snapshotState(snapshot);
+        }
         String templateName = template
                 .map(Configuration::getName)
                 .orElse("Unknown template");
@@ -448,7 +468,8 @@ public class VersionHistoryService {
                 snapshot.getConfigurationId(),
                 snapshot.getVersion(),
                 afterState.version(),
-                changes
+                changes,
+                templateDeleted
         );
     }
 
@@ -466,7 +487,36 @@ public class VersionHistoryService {
             return next.getParsedContent();
         }
         Configuration config = configsById.get(snapshot.getConfigurationId());
-        return config == null ? snapshot.getParsedContent() : config.getParsedContent();
+        if (config == null) {
+            return snapshot.getParsedContent();
+        }
+        if (config.isDeleted()) {
+            return objectMapper.createObjectNode();
+        }
+        return config.getParsedContent();
+    }
+
+    private boolean isTemplateDeleted(
+            ConfigurationSnapshot snapshot,
+            Map<UUID, List<ConfigurationSnapshot>> snapshotsByConfig,
+            Map<UUID, Configuration> configsById
+    ) {
+        boolean hasNewerSnapshot = snapshotsByConfig
+                .getOrDefault(snapshot.getConfigurationId(), List.of()).stream()
+                .anyMatch(candidate -> candidate.getVersion() > snapshot.getVersion());
+        if (hasNewerSnapshot) {
+            return false;
+        }
+        Configuration config = configsById.get(snapshot.getConfigurationId());
+        return config != null && config.isDeleted();
+    }
+
+    /**
+     * Flattens and diffs two template content trees. Exposed so the change
+     * request workflow can preview a proposed template edit before it applies.
+     */
+    public List<SessionChangeResponse> diffTemplateKeys(JsonNode before, JsonNode after) {
+        return buildTemplateChanges(before, after, null, true, null);
     }
 
     private List<SessionChangeResponse> buildTemplateChanges(

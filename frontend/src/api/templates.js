@@ -23,22 +23,13 @@ export async function createTemplate({ name, format, rawContent, templateTypeId,
   return normalizeTemplate(createdTemplate);
 }
 
-export async function updateTemplate({ id, name, format, rawContent, templateTypeId, status }, token) {
-  const updatedTemplate = await httpRequest(`/api/templates/${id}`, {
-    method: 'PUT',
+export async function fetchTemplateImpact(id, token) {
+  return httpRequest(`/api/templates/${id}/impact`, {
+    method: 'GET',
     token,
     headers: {
       Accept: 'application/json',
     },
-    body: { name, format, rawContent, templateTypeId, status },
-  });
-  return normalizeTemplate(updatedTemplate);
-}
-
-export async function deleteTemplate(id, token) {
-  await httpRequest(`/api/templates/${id}`, {
-    method: 'DELETE',
-    token,
   });
 }
 

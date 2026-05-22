@@ -21,10 +21,11 @@ describe('configurations api', () => {
       json: async () => [{ id: 'config-1' }],
     });
 
-    await expect(fetchConfigurations()).resolves.toEqual([{ id: 'config-1' }]);
+    await expect(fetchConfigurations('config-token')).resolves.toEqual([{ id: 'config-1' }]);
     expect(fetch).toHaveBeenCalledWith('http://localhost:8080/api/configurations', {
       headers: {
         Accept: 'application/json',
+        Authorization: 'Bearer config-token',
       },
     });
   });

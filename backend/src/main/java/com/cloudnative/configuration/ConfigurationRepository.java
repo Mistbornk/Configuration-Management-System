@@ -12,7 +12,13 @@ public interface ConfigurationRepository extends JpaRepository<Configuration, UU
     List<Configuration> findByKindOrderByUpdatedAtDesc(ConfigurationKind kind);
 
     @EntityGraph(attributePaths = "templateType")
+    List<Configuration> findByKindAndDeletedAtIsNullOrderByUpdatedAtDesc(ConfigurationKind kind);
+
+    @EntityGraph(attributePaths = "templateType")
     Optional<Configuration> findByIdAndKind(UUID id, ConfigurationKind kind);
+
+    @EntityGraph(attributePaths = "templateType")
+    Optional<Configuration> findByIdAndKindAndDeletedAtIsNull(UUID id, ConfigurationKind kind);
 
     Optional<Configuration> findFirstByKindAndTemplateType_IdAndStatusOrderByCreatedAtAsc(
             ConfigurationKind kind,

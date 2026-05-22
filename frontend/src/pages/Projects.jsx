@@ -294,8 +294,17 @@ export function Projects({
         actions={
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setShowClone(true)}
-              className="px-4 py-2 rounded-lg text-sm font-medium border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 shadow-sm flex items-center gap-2"
+              onClick={() => {
+                if (!canCreateProject) return;
+                setShowClone(true);
+              }}
+              disabled={!canCreateProject}
+              title={canCreateProject ? 'Clone an existing project.' : 'Writer or admin role is required.'}
+              className={`px-4 py-2 rounded-lg text-sm font-medium border shadow-sm flex items-center gap-2 ${
+                canCreateProject
+                  ? 'border-slate-200 text-slate-700 bg-white hover:bg-slate-50'
+                  : 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+              }`}
             >
               <Sparkles size={16} /> Clone Project
             </button>
@@ -349,7 +358,7 @@ export function Projects({
                 </div>
               </div>
             ) : null}
-            {!listCollapsed && pickerLevel !== 'project' && selectedProject?.id && onAddProjectScope ? (
+            {!listCollapsed && pickerLevel !== 'project' && selectedProject?.id && onAddProjectScope && canCreateProject ? (
               <button
                 onClick={() => setShowAddScope(true)}
                 title="Add factory + environment scope"
@@ -362,7 +371,7 @@ export function Projects({
               onClick={() => setListCollapsed(!listCollapsed)}
               title={listCollapsed ? 'Expand list' : 'Collapse list'}
               className={`p-1.5 rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors ${
-                pickerLevel !== 'project' && selectedProject?.id && onAddProjectScope ? '' : 'ml-auto'
+                pickerLevel !== 'project' && selectedProject?.id && onAddProjectScope && canCreateProject ? '' : 'ml-auto'
               }`}
             >
               {listCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
@@ -421,16 +430,19 @@ export function Projects({
           {selectedScope ? (
             <TemplateUsagePanel
               project={selectedProject}
+              factoryScopes={factoryScopes}
               selectedScope={selectedScope}
               scopeConfig={scopeConfig}
               loading={scopeConfigLoading}
               error={scopeConfigError}
+              token={token}
               onViewTemplate={setViewingTemplate}
             />
             ) : (
               <ProjectSelectionPlaceholder
                 project={selectedProject}
                 selectedSiteName={selectedSiteName}
+                selectedEnvName={selectedEnvName}
                 pickerLevel={pickerLevel}
                 projectCount={projects.length}
                 factoryCount={factoryNames.length}
@@ -448,7 +460,7 @@ export function Projects({
           />
         ) : null}
 
-        {showClone ? (
+        {showClone && canCreateProject ? (
           <CloneProjectModal
             projects={projects}
             initialProjectName={selectedProject?.name}
@@ -484,7 +496,7 @@ export function Projects({
           />
         ) : null}
 
-        {editingProject && onUpdateProject ? (
+        {editingProject && onUpdateProject && canCreateProject ? (
           <EditProjectModal
             project={editingProject}
             existingProjects={projects}
@@ -499,7 +511,7 @@ export function Projects({
           />
         ) : null}
 
-        {editingTemplatesFor && onUpdateProjectTemplates ? (
+        {editingTemplatesFor && onUpdateProjectTemplates && canCreateProject ? (
           <EditTemplatesModal
             project={editingTemplatesFor}
             templates={templates}
@@ -511,7 +523,7 @@ export function Projects({
           />
         ) : null}
 
-        {deletingProject && onDeleteProject ? (
+        {deletingProject && onDeleteProject && canCreateProject ? (
           <ConfirmDeleteProjectModal
             project={deletingProject}
             onClose={() => setDeletingProject(null)}
@@ -528,7 +540,7 @@ export function Projects({
           />
         ) : null}
 
-        {deletingScope && onRemoveProjectScope && selectedProject ? (
+        {deletingScope && onRemoveProjectScope && selectedProject && canCreateProject ? (
           <ConfirmDeleteScopeModal
             scope={deletingScope}
             onClose={scopeMutating ? () => {} : () => setDeletingScope(null)}
@@ -547,7 +559,7 @@ export function Projects({
           />
         ) : null}
 
-        {showAddScope && selectedProject && onAddProjectScope ? (
+        {showAddScope && selectedProject && onAddProjectScope && canCreateProject ? (
           <AddScopeModal
             project={selectedProject}
             sites={sites}
@@ -573,6 +585,7 @@ export function Projects({
 function ProjectSelectionPlaceholder({
   project,
   selectedSiteName,
+  selectedEnvName,
   pickerLevel,
   projectCount,
   factoryCount,
@@ -593,8 +606,10 @@ function ProjectSelectionPlaceholder({
     },
     {
       label: 'Environment',
-      value: selectedSiteName ? `${envCount} available` : 'Waiting for factory',
-      done: false,
+      value: selectedEnvName ?? (project && selectedSiteName
+        ? `${envCount} available`
+        : 'Waiting for factory'),
+      done: Boolean(selectedEnvName),
       active: pickerLevel === 'env',
     },
   ];
@@ -608,7 +623,7 @@ function ProjectSelectionPlaceholder({
           </p>
           <h3 className="mt-2 text-xl font-bold text-slate-900">Choose a scope to inspect</h3>
           <p className="mt-1 text-sm text-slate-500">
-            Select a project, then factory, then environment. Template usage appears here after the scope is complete.
+            Select a project, then factory, then environment. The final scope will show the templates used on the right.
           </p>
         </div>
 
@@ -648,9 +663,9 @@ function ProjectSelectionPlaceholder({
                   <Layers size={18} />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-slate-900">Templates Used will appear here</h4>
+                  <h4 className="text-sm font-bold text-slate-900">Templates Used will appear after scope selection</h4>
                   <p className="mt-1 text-sm text-slate-500">
-                    The right panel stays as a preview area until an environment is selected, so the final result is focused on one complete scope.
+                    This panel is reserved for the final selected scope, so the user always sees one project, one factory, and one environment at a time.
                   </p>
                 </div>
               </div>
@@ -853,12 +868,84 @@ function ProjectPickerList({
 
 function TemplateUsagePanel({
   project,
+  factoryScopes = [],
   selectedScope,
   scopeConfig,
   loading,
   error,
+  token,
   onViewTemplate,
 }) {
+  const compareCandidates = useMemo(
+    () => factoryScopes.filter((scope) => scope.id !== selectedScope?.id),
+    [factoryScopes, selectedScope?.id],
+  );
+  const defaultCompareScope = compareCandidates.find((scope) => (
+    scope.siteName === selectedScope?.siteName && scope.environmentName !== selectedScope?.environmentName
+  )) ?? compareCandidates[0] ?? null;
+  const [compareScopeId, setCompareScopeId] = useState(defaultCompareScope?.id ?? '');
+  const [compareConfig, setCompareConfig] = useState(null);
+  const [compareLoading, setCompareLoading] = useState(false);
+  const [compareError, setCompareError] = useState(null);
+
+  useEffect(() => {
+    setCompareScopeId(defaultCompareScope?.id ?? '');
+    setCompareConfig(null);
+    setCompareError(null);
+  }, [defaultCompareScope?.id, selectedScope?.id]);
+
+  const compareScope = compareCandidates.find((scope) => scope.id === compareScopeId) ?? null;
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!project?.id || !compareScope?.id) {
+      setCompareConfig(null);
+      setCompareError(null);
+      setCompareLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (compareScope.sections?.length) {
+      setCompareConfig({
+        projectId: project.id,
+        projectName: project.name,
+        scope: compareScope,
+        sections: compareScope.sections,
+      });
+      setCompareError(null);
+      setCompareLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setCompareConfig(null);
+    setCompareError(null);
+    setCompareLoading(true);
+    fetchProjectScopeConfig(project.id, compareScope.id, token)
+      .then((config) => {
+        if (!cancelled) setCompareConfig(config);
+      })
+      .catch((loadError) => {
+        if (!cancelled) setCompareError(loadError.message);
+      })
+      .finally(() => {
+        if (!cancelled) setCompareLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [compareScope?.id, project?.id, project?.name, token]);
+
+  const scopeDiffRows = useMemo(
+    () => buildScopeTemplateDiff(scopeConfig?.sections ?? [], compareConfig?.sections ?? []),
+    [scopeConfig?.sections, compareConfig?.sections],
+  );
+
   return (
       <Card className="overflow-hidden min-h-[560px]">
         <div className="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-4">
@@ -901,6 +988,19 @@ function TemplateUsagePanel({
                 scope={selectedScope}
                 sections={scopeConfig.sections}
               />
+              {compareCandidates.length ? (
+                <ScopeComparePanel
+                  selectedScope={selectedScope}
+                  compareScope={compareScope}
+                  compareScopeId={compareScopeId}
+                  compareCandidates={compareCandidates}
+                  compareLoading={compareLoading}
+                  compareError={compareError}
+                  rows={scopeDiffRows}
+                  onChangeCompareScope={setCompareScopeId}
+                  onViewTemplate={onViewTemplate}
+                />
+              ) : null}
               {scopeConfig.sections.map((section) => (
                 <ProjectConfigSection
                   key={`${section.templateId}-${section.priority}`}
@@ -948,6 +1048,108 @@ function ScopeStat({ label, value }) {
     <div className="min-w-16 rounded-lg bg-white border border-indigo-100 px-3 py-2">
       <p className="text-sm font-bold text-slate-900">{value}</p>
       <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{label}</p>
+    </div>
+  );
+}
+
+function ScopeComparePanel({
+  selectedScope,
+  compareScope,
+  compareScopeId,
+  compareCandidates,
+  compareLoading,
+  compareError,
+  rows,
+  onChangeCompareScope,
+  onViewTemplate,
+}) {
+  const counts = rows.reduce((acc, row) => {
+    acc[row.tone] = (acc[row.tone] ?? 0) + 1;
+    return acc;
+  }, {});
+
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="px-4 py-3 border-b border-slate-100 bg-slate-50 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div>
+          <p className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest">Scope Compare</p>
+          <h4 className="mt-1 text-sm font-bold text-slate-900">
+            Compare this Factory / Environment with another scope
+          </h4>
+          <p className="mt-1 text-xs text-slate-500">
+            Base: {selectedScope.siteName} / {selectedScope.environmentName}
+          </p>
+        </div>
+        <label className="min-w-[280px]">
+          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Compare with</span>
+          <select
+            value={compareScopeId}
+            onChange={(event) => onChangeCompareScope(event.target.value)}
+            className="mt-1 w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+          >
+            {compareCandidates.map((scope) => (
+              <option key={scope.id} value={scope.id}>
+                {scope.siteName} / {scope.environmentName}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap gap-2">
+        <Badge variant="green">{counts.same ?? 0} same</Badge>
+        <Badge variant="orange">{counts.changed ?? 0} different</Badge>
+        <Badge variant="red">{(counts.leftOnly ?? 0) + (counts.rightOnly ?? 0)} one-sided</Badge>
+        {compareScope ? <Badge variant="blue">{compareScope.siteName} / {compareScope.environmentName}</Badge> : null}
+      </div>
+
+      {compareLoading ? (
+        <p className="px-4 py-8 text-center text-sm text-slate-400">Loading compare scope...</p>
+      ) : null}
+
+      {!compareLoading && compareError ? (
+        <p className="px-4 py-4 text-sm text-rose-600 bg-rose-50">{compareError}</p>
+      ) : null}
+
+      {!compareLoading && !compareError ? (
+        <div className="divide-y divide-slate-100">
+          {rows.map((row) => (
+            <div key={row.key} className={`grid grid-cols-1 xl:grid-cols-[220px_1fr_1fr] ${scopeDiffToneClass(row.tone)}`}>
+              <div className="px-4 py-3 border-b xl:border-b-0 xl:border-r border-slate-100">
+                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Template Type</p>
+                <p className="mt-1 text-sm font-bold text-slate-900">{row.typeName}</p>
+                <Badge variant={scopeDiffBadgeVariant(row.tone)}>{scopeDiffLabel(row.tone)}</Badge>
+              </div>
+              <ScopeDiffSide title="Base scope" section={row.left} onViewTemplate={onViewTemplate} />
+              <ScopeDiffSide title="Compare scope" section={row.right} onViewTemplate={onViewTemplate} />
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function ScopeDiffSide({ title, section, onViewTemplate }) {
+  return (
+    <div className="px-4 py-3 border-b xl:border-b-0 xl:border-r last:border-r-0 border-slate-100">
+      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{title}</p>
+      {section ? (
+        <div className="mt-2 space-y-2">
+          <p className="text-sm font-bold text-slate-900 break-words">{section.templateName}</p>
+          <p className="text-xs text-slate-500">
+            Priority {section.priority ?? '—'} / {String(section.format ?? '').toUpperCase()}
+          </p>
+          <button
+            onClick={() => onViewTemplate(section)}
+            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 transition-colors"
+          >
+            View
+          </button>
+        </div>
+      ) : (
+        <p className="mt-2 text-sm text-slate-400">No template selected for this type.</p>
+      )}
     </div>
   );
 }
@@ -1129,10 +1331,13 @@ function CloneProjectModal({
   const [targetName, setTargetName] = useState('');
   const [cloning, setCloning] = useState(false);
   const [cloneError, setCloneError] = useState(null);
-  const [sectionsByScopeId, setSectionsByScopeId] = useState({});
-  const [sectionsLoading, setSectionsLoading] = useState(false);
   const [projectName, setProjectName] = useState(initialProjectName ?? projects[0]?.name ?? null);
   const [viewingTemplate, setViewingTemplate] = useState(null);
+  const [sectionsByScopeId, setSectionsByScopeId] = useState({});
+  const [loadingScopeIds, setLoadingScopeIds] = useState(() => new Set());
+  const [sectionLoadErrors, setSectionLoadErrors] = useState({});
+  const [templateSourceScopes, setTemplateSourceScopes] = useState({});
+  const [excludedTemplateTypes, setExcludedTemplateTypes] = useState(() => new Set());
   const selectedProject = projects.find((project) => project.name === projectName) ?? projects[0] ?? null;
   const factoryScopes = useMemo(
     () => (selectedProject?.scopes ?? []).filter((item) => item.siteName && item.environmentName),
@@ -1155,32 +1360,82 @@ function CloneProjectModal({
   const selectedScope = factoryScopes.find(
     (item) => item.siteName === siteName && item.environmentName === environmentName,
   ) ?? null;
-  const sections = (selectedScope ? sectionsByScopeId[selectedScope.id] : null) ?? selectedScope?.sections ?? [];
-  const [templateSourceScopes, setTemplateSourceScopes] = useState({});
+  const sections = getLoadedScopeSections(selectedScope, sectionsByScopeId);
+  const selectedScopeLoading = selectedScope?.id ? loadingScopeIds.has(selectedScope.id) : false;
+  const selectedScopeError = selectedScope?.id ? sectionLoadErrors[selectedScope.id] : null;
+
+  const loadScopeSections = (project, scope) => {
+    if (!project?.id || !scope?.id || sectionsByScopeId[scope.id] || scope.sections?.length || loadingScopeIds.has(scope.id)) {
+      return;
+    }
+
+    setLoadingScopeIds((current) => new Set([...current, scope.id]));
+    setSectionLoadErrors((current) => ({ ...current, [scope.id]: null }));
+
+    fetchProjectScopeConfig(project.id, scope.id, token)
+      .then((config) => {
+        setSectionsByScopeId((current) => ({ ...current, [scope.id]: config.sections ?? [] }));
+      })
+      .catch((loadError) => {
+        setSectionLoadErrors((current) => ({
+          ...current,
+          [scope.id]: loadError.message ?? 'Failed to load scope config.',
+        }));
+      })
+      .finally(() => {
+        setLoadingScopeIds((current) => {
+          const next = new Set(current);
+          next.delete(scope.id);
+          return next;
+        });
+      });
+  };
+
+  useEffect(() => {
+    if (selectedProject && selectedScope) {
+      loadScopeSections(selectedProject, selectedScope);
+    }
+  }, [selectedProject?.id, selectedScope?.id]);
+
   const effectiveSections = useMemo(() => {
     if (!selectedScope) return [];
 
-    return sections.map((section) => {
+    return sections
+      .filter((section) => !excludedTemplateTypes.has(templateTypeKey(section)))
+      .map((section) => {
       const key = templateTypeKey(section);
-      const overrideScopeId = templateSourceScopes[key];
-      const sourceScope = factoryScopes.find((item) => item.id === overrideScopeId) ?? selectedScope;
-      const candidateSections = sectionsByScopeId[sourceScope.id] ?? sourceScope.sections ?? [];
-      const sourceSection = candidateSections.find((candidate) => (
+      const sourceSelection = templateSourceScopes[key];
+      const sourceProject = projects.find((project) => project.name === sourceSelection?.projectName)
+        ?? selectedProject;
+      const sourceScopes = getFactoryScopes(sourceProject);
+      const sourceScope = sourceScopes.find((item) => (
+        item.siteName === sourceSelection?.siteName && item.environmentName === sourceSelection?.environmentName
+      )) ?? selectedScope;
+      const sourceSections = getLoadedScopeSections(sourceScope, sectionsByScopeId);
+      const sourceSection = sourceSections.find((candidate) => (
         templateTypeKey(candidate) === key
-      )) ?? section;
+      ));
+      const sourceLoaded = Boolean(sectionsByScopeId[sourceScope?.id] || sourceScope?.sections?.length);
+      const sourceLoading = sourceScope?.id ? loadingScopeIds.has(sourceScope.id) : false;
+      const sourceMissing = Boolean(sourceSelection && sourceLoaded && !sourceSection);
 
       return {
-        ...sourceSection,
+        ...(sourceSection ?? section),
         cloneSource: {
+          projectName: sourceProject?.name ?? selectedProject?.name,
           scopeId: sourceScope.id,
           siteName: sourceScope.siteName,
           environmentName: sourceScope.environmentName,
-          mixed: sourceScope.id !== selectedScope.id,
+          mixed: sourceScope.id !== selectedScope.id || sourceProject?.name !== selectedProject?.name,
+          loading: sourceLoading,
+          missing: sourceMissing,
         },
       };
     });
-  }, [factoryScopes, sections, sectionsByScopeId, selectedScope, templateSourceScopes]);
+  }, [excludedTemplateTypes, loadingScopeIds, projects, sections, sectionsByScopeId, selectedProject, selectedScope, templateSourceScopes]);
   const mixedTemplateCount = effectiveSections.filter((section) => section.cloneSource?.mixed).length;
+  const unresolvedTemplateCount = effectiveSections.filter((section) => section.cloneSource?.loading || section.cloneSource?.missing).length;
+  const canSubmit = Boolean(selectedScope && effectiveSections.length > 0 && unresolvedTemplateCount === 0);
 
   useEffect(() => {
     if (!selectedProject) return;
@@ -1198,90 +1453,69 @@ function CloneProjectModal({
     }
   }, [envNames, environmentName]);
 
-  useEffect(() => {
-    if (!selectedProject?.id || !selectedScope?.id) return;
-    if (sectionsByScopeId[selectedScope.id]) return;
-
-    let cancelled = false;
-    setSectionsLoading(true);
-    fetchProjectScopeConfig(selectedProject.id, selectedScope.id, token)
-      .then((config) => {
-        if (cancelled) return;
-        setSectionsByScopeId((current) => ({
-          ...current,
-          [selectedScope.id]: config?.sections ?? [],
-        }));
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setSectionsByScopeId((current) => ({
-          ...current,
-          [selectedScope.id]: [],
-        }));
-      })
-      .finally(() => {
-        if (!cancelled) setSectionsLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedProject?.id, selectedScope?.id, token, sectionsByScopeId]);
-
   const selectProject = (nextProjectName) => {
     setProjectName(nextProjectName);
     setSiteName(null);
     setEnvironmentName(null);
     setTemplateSourceScopes({});
+    setExcludedTemplateTypes(new Set());
   };
 
   const selectBaseFactory = (nextSiteName) => {
     setSiteName(nextSiteName);
     setEnvironmentName(null);
     setTemplateSourceScopes({});
+    setExcludedTemplateTypes(new Set());
   };
 
   const selectBaseEnvironment = (nextEnvironmentName) => {
     setEnvironmentName(nextEnvironmentName);
     setTemplateSourceScopes({});
+    setExcludedTemplateTypes(new Set());
   };
 
-  const updateTemplateSource = (section, nextSiteName, nextEnvName) => {
-    const nextScope = factoryScopes.find((item) => (
+  const updateTemplateSource = (section, nextProjectName, nextSiteName, nextEnvName) => {
+    const nextProject = projects.find((project) => project.name === nextProjectName) ?? selectedProject;
+    const nextScopes = getFactoryScopes(nextProject);
+    const nextScope = nextScopes.find((item) => (
       item.siteName === nextSiteName && item.environmentName === nextEnvName
     ));
     if (!nextScope) return;
 
+    loadScopeSections(nextProject, nextScope);
+
     const key = templateTypeKey(section);
     setTemplateSourceScopes((current) => {
       const next = { ...current };
-      if (nextScope.id === selectedScope?.id) {
+      if (nextScope.id === selectedScope?.id && nextProject?.name === selectedProject?.name) {
         delete next[key];
       } else {
-        next[key] = nextScope.id;
+        next[key] = {
+          projectName: nextProject?.name,
+          siteName: nextScope.siteName,
+          environmentName: nextScope.environmentName,
+          scopeId: nextScope.id,
+        };
       }
       return next;
     });
+  };
 
-    if (selectedProject?.id && nextScope.id !== selectedScope?.id && !sectionsByScopeId[nextScope.id]) {
-      fetchProjectScopeConfig(selectedProject.id, nextScope.id, token)
-        .then((config) => {
-          setSectionsByScopeId((current) => ({
-            ...current,
-            [nextScope.id]: config?.sections ?? [],
-          }));
-        })
-        .catch(() => {
-          setSectionsByScopeId((current) => ({
-            ...current,
-            [nextScope.id]: [],
-          }));
-        });
-    }
+  const toggleTemplateType = (section) => {
+    const key = templateTypeKey(section);
+    setExcludedTemplateTypes((current) => {
+      const next = new Set(current);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
   };
 
   const submit = () => {
-    if (!selectedProject || !siteName || !environmentName) return;
+    if (!selectedProject || !siteName || !environmentName || !canSubmit) return;
     onSelect({
       projectName: selectedProject.name,
       siteName,
@@ -1304,7 +1538,7 @@ function CloneProjectModal({
       && !codeConflict
       && !nameConflict
       && !cloning
-      && effectiveSections.length > 0,
+      && canSubmit,
   );
 
   const cloneNow = async () => {
@@ -1428,7 +1662,8 @@ function CloneProjectModal({
                 {selectedScope ? (
                   <div className="flex items-center gap-2">
                     {mixedTemplateCount ? <Badge variant="orange">{mixedTemplateCount} mixed</Badge> : null}
-                    <Badge variant="green">{effectiveSections.length} templates</Badge>
+                    {unresolvedTemplateCount ? <Badge variant="red">{unresolvedTemplateCount} unresolved</Badge> : null}
+                    <Badge variant="green">{effectiveSections.length} selected</Badge>
                   </div>
                 ) : null}
               </div>
@@ -1438,6 +1673,16 @@ function CloneProjectModal({
                   <div className="py-16 text-center">
                     <p className="text-sm font-semibold text-slate-600">Select a complete source scope.</p>
                     <p className="mt-1 text-xs text-slate-400">Project, factory, and environment are required.</p>
+                  </div>
+                ) : selectedScopeLoading ? (
+                  <div className="py-16 text-center">
+                    <p className="text-sm font-semibold text-slate-600">Loading source scope...</p>
+                    <p className="mt-1 text-xs text-slate-400">Reading templates used by this factory and environment.</p>
+                  </div>
+                ) : selectedScopeError ? (
+                  <div className="py-16 text-center">
+                    <p className="text-sm font-semibold text-rose-600">Could not load source scope.</p>
+                    <p className="mt-1 text-xs text-slate-400">{selectedScopeError}</p>
                   </div>
                 ) : (
                   <div className="space-y-4">
@@ -1450,19 +1695,27 @@ function CloneProjectModal({
                     <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4">
                       <p className="text-sm font-bold text-slate-900">Template source mixing</p>
                       <p className="mt-1 text-xs text-slate-500">
-                        Each template type starts from the selected base scope. Change Factory or Environment on a row to pull that template from another scope.
+                        Each template type starts from the selected base scope. Turn types on or off, then choose a Project, Factory, and Environment source per row.
                       </p>
                     </div>
-                    {sectionsLoading && effectiveSections.length === 0 ? (
-                      <p className="px-2 py-6 text-xs text-slate-400 text-center">Loading templates…</p>
+                    {selectedScopeLoading && sections.length === 0 ? (
+                      <p className="px-2 py-6 text-xs text-slate-400 text-center">Loading templates...</p>
                     ) : null}
-                    {effectiveSections.map((section) => (
+                    {sections.map((section) => (
                       <CloneTemplateSourceCard
                         key={`${section.templateId}-${section.priority}`}
                         section={section}
-                        factoryScopes={factoryScopes}
-                        factoryNames={factoryNames}
+                        projects={projects}
+                        sourceSelection={templateSourceScopes[templateTypeKey(section)]}
+                        selected={!(excludedTemplateTypes.has(templateTypeKey(section)))}
+                        effectiveSection={effectiveSections.find((item) => templateTypeKey(item) === templateTypeKey(section))}
+                        baseSource={{
+                          projectName: selectedProject?.name,
+                          siteName,
+                          environmentName,
+                        }}
                         onSourceChange={updateTemplateSource}
+                        onToggle={() => toggleTemplateType(section)}
                         onViewTemplate={setViewingTemplate}
                       />
                     ))}
@@ -1513,8 +1766,8 @@ function CloneProjectModal({
         <div className="px-6 py-4 border-t border-slate-100 bg-white flex items-center justify-between gap-3">
           <p className="text-xs text-slate-500">
             {onClone
-              ? 'Clone copies all factory + environment scopes from the source project. Mixed templates apply to the chosen source scope.'
-              : 'Clone creation will use this selected source scope as the reference config.'}
+              ? 'Clone copies factory and environment scopes from the source project. Selected template types can use their configured source scopes.'
+              : 'Clone creation will use selected template types and their configured source scopes.'}
           </p>
           <div className="flex items-center gap-2">
             <button
@@ -1539,13 +1792,13 @@ function CloneProjectModal({
             ) : null}
             <button
               onClick={submit}
-              disabled={!selectedScope || cloning}
+              disabled={!canSubmit || cloning}
               className={`px-4 py-2 rounded-lg text-sm font-semibold ${
                 onClone
-                  ? selectedScope && !cloning
+                  ? canSubmit && !cloning
                     ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                     : 'border border-slate-200 bg-white text-slate-400 cursor-not-allowed'
-                  : selectedScope
+                  : canSubmit
                   ? 'bg-indigo-600 text-white hover:bg-indigo-700'
                   : 'bg-slate-300 text-white cursor-not-allowed'
               }`}
@@ -1596,61 +1849,125 @@ function CloneBaseScopeSummary({ project, scope, sections, mixedTemplateCount })
   );
 }
 
-function CloneTemplateSourceCard({ section, factoryScopes, factoryNames, onSourceChange, onViewTemplate }) {
-  const source = section.cloneSource;
-  const sourceSiteName = source?.siteName ?? factoryNames[0] ?? '';
-  const keys = section.keys ?? (section.keyPaths ?? []).map((key) => ({ key, defaultValue: '' }));
+function CloneTemplateSourceCard({
+  section,
+  projects,
+  sourceSelection,
+  selected,
+  effectiveSection,
+  baseSource,
+  onSourceChange,
+  onToggle,
+  onViewTemplate,
+}) {
+  const source = effectiveSection?.cloneSource;
+  const sourceProjectName = sourceSelection?.projectName ?? source?.projectName ?? baseSource?.projectName ?? projects[0]?.name ?? '';
+  const sourceProject = projects.find((project) => project.name === sourceProjectName) ?? projects[0] ?? null;
+  const sourceFactoryScopes = getFactoryScopes(sourceProject);
+  const factoryNames = Array.from(new Set(sourceFactoryScopes.map((scope) => scope.siteName))).sort();
+  const sourceSiteName = sourceSelection?.siteName ?? source?.siteName ?? baseSource?.siteName ?? factoryNames[0] ?? '';
+  const keys = (effectiveSection ?? section).keys ?? ((effectiveSection ?? section).keyPaths ?? []).map((key) => ({ key, defaultValue: '' }));
   const previewKeys = keys.slice(0, 6);
   const remainingKeyCount = Math.max(keys.length - previewKeys.length, 0);
   const envOptions = sortEnvironmentNames(Array.from(new Set(
-    factoryScopes
+    sourceFactoryScopes
       .filter((scope) => scope.siteName === sourceSiteName)
       .map((scope) => scope.environmentName),
   )));
 
-  const handleFactoryChange = (event) => {
-    const nextSiteName = event.target.value;
+  const handleProjectChange = (event) => {
+    const nextProjectName = event.target.value;
+    const nextProject = projects.find((project) => project.name === nextProjectName);
+    const nextScopes = getFactoryScopes(nextProject);
+    const nextSiteName = Array.from(new Set(nextScopes.map((scope) => scope.siteName))).sort()[0];
     const nextEnvName = sortEnvironmentNames(Array.from(new Set(
-      factoryScopes
+      nextScopes
         .filter((scope) => scope.siteName === nextSiteName)
         .map((scope) => scope.environmentName),
     )))[0];
-    if (nextEnvName) onSourceChange(section, nextSiteName, nextEnvName);
+    if (nextSiteName && nextEnvName) onSourceChange(section, nextProjectName, nextSiteName, nextEnvName);
+  };
+
+  const handleFactoryChange = (event) => {
+    const nextSiteName = event.target.value;
+    const nextEnvName = sortEnvironmentNames(Array.from(new Set(
+      sourceFactoryScopes
+        .filter((scope) => scope.siteName === nextSiteName)
+        .map((scope) => scope.environmentName),
+    )))[0];
+    if (nextEnvName) onSourceChange(section, sourceProjectName, nextSiteName, nextEnvName);
   };
 
   const handleEnvChange = (event) => {
-    onSourceChange(section, sourceSiteName, event.target.value);
+    onSourceChange(section, sourceProjectName, sourceSiteName, event.target.value);
   };
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+    <section className={`rounded-xl border overflow-hidden ${
+      selected ? 'border-slate-200 bg-white' : 'border-slate-200 bg-slate-50 opacity-75'
+    }`}>
       <div className="p-4 flex flex-col gap-4">
         <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="blue">{section.templateType?.name ?? 'Template'}</Badge>
-              <Badge variant="neutral">{String(section.format ?? '').toUpperCase()}</Badge>
-              {source?.mixed ? <Badge variant="orange">Mixed source</Badge> : <Badge variant="neutral">Base source</Badge>}
               <button
-                onClick={() => onViewTemplate(section)}
+                type="button"
+                onClick={onToggle}
+                className={`w-5 h-5 rounded border flex items-center justify-center transition-colors ${
+                  selected
+                    ? 'bg-indigo-600 border-indigo-600 text-white'
+                    : 'bg-white border-slate-300 text-transparent'
+                }`}
+                title={selected ? 'Exclude this template type from clone' : 'Include this template type in clone'}
+              >
+                <Check size={13} />
+              </button>
+              <Badge variant="blue">{section.templateType?.name ?? 'Template'}</Badge>
+              <Badge variant="neutral">{String((effectiveSection ?? section).format ?? '').toUpperCase()}</Badge>
+              {source?.mixed ? <Badge variant="orange">Mixed source</Badge> : <Badge variant="neutral">Base source</Badge>}
+              {source?.loading ? <Badge variant="orange">Loading source</Badge> : null}
+              {source?.missing ? <Badge variant="red">Missing type</Badge> : null}
+              <button
+                onClick={() => onViewTemplate(effectiveSection ?? section)}
+                disabled={!selected}
                 className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 transition-colors"
               >
                 View
               </button>
             </div>
-            <h4 className="mt-2 text-sm font-bold text-slate-900 break-words">{section.templateName}</h4>
+            <h4 className="mt-2 text-sm font-bold text-slate-900 break-words">{(effectiveSection ?? section).templateName}</h4>
             <p className="mt-1 text-xs text-slate-500">
-              Source: <span className="font-semibold text-slate-700">{sourceSiteName}</span> /{' '}
-              <span className="font-semibold text-slate-700">{source?.environmentName}</span>
+              Source: <span className="font-semibold text-slate-700">{sourceProjectName}</span> /{' '}
+              <span className="font-semibold text-slate-700">{sourceSiteName}</span> /{' '}
+              <span className="font-semibold text-slate-700">{source?.environmentName ?? sourceSelection?.environmentName ?? baseSource?.environmentName}</span>
             </p>
+            {source?.missing ? (
+              <p className="mt-1 text-xs text-rose-600">
+                This source scope does not contain a matching template type. Choose another source or exclude this type.
+              </p>
+            ) : null}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-[260px]">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 min-w-[360px]">
+            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+              Project
+              <select
+                value={sourceProjectName}
+                onChange={handleProjectChange}
+                disabled={!selected}
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:bg-slate-100 disabled:text-slate-400"
+              >
+                {projects.map((project) => (
+                  <option key={project.name} value={project.name}>{project.name}</option>
+                ))}
+              </select>
+            </label>
             <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
               Factory
               <select
                 value={sourceSiteName}
                 onChange={handleFactoryChange}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                disabled={!selected}
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:bg-slate-100 disabled:text-slate-400"
               >
                 {factoryNames.map((factoryName) => (
                   <option key={factoryName} value={factoryName}>{factoryName}</option>
@@ -1660,9 +1977,10 @@ function CloneTemplateSourceCard({ section, factoryScopes, factoryNames, onSourc
             <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
               Environment
               <select
-                value={source?.environmentName ?? ''}
+                value={source?.environmentName ?? sourceSelection?.environmentName ?? baseSource?.environmentName ?? ''}
                 onChange={handleEnvChange}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                disabled={!selected}
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:bg-slate-100 disabled:text-slate-400"
               >
                 {envOptions.map((envName) => (
                   <option key={envName} value={envName}>{envName}</option>
@@ -1697,6 +2015,15 @@ function CloneTemplateSourceCard({ section, factoryScopes, factoryNames, onSourc
 
 function templateTypeKey(section) {
   return section.templateType?.id ?? section.templateType?.code ?? section.templateType?.name ?? section.templateName;
+}
+
+function getFactoryScopes(project) {
+  return (project?.scopes ?? []).filter((item) => item.siteName && item.environmentName);
+}
+
+function getLoadedScopeSections(scope, sectionsByScopeId) {
+  if (!scope) return [];
+  return sectionsByScopeId[scope.id] ?? scope.sections ?? [];
 }
 
 function CloneSelectGroup({ title, children }) {
@@ -1753,6 +2080,64 @@ function sortEnvironmentNames(values) {
   return [...values].sort((left, right) => (
     (order.get(left) ?? 99) - (order.get(right) ?? 99) || left.localeCompare(right)
   ));
+}
+
+function buildScopeTemplateDiff(leftSections = [], rightSections = []) {
+  const leftByType = groupSectionsByType(leftSections);
+  const rightByType = groupSectionsByType(rightSections);
+  const keys = Array.from(new Set([...leftByType.keys(), ...rightByType.keys()])).sort((left, right) => {
+    const leftName = leftByType.get(left)?.typeName ?? rightByType.get(left)?.typeName ?? left;
+    const rightName = leftByType.get(right)?.typeName ?? rightByType.get(right)?.typeName ?? right;
+    return leftName.localeCompare(rightName);
+  });
+
+  return keys.map((key) => {
+    const left = leftByType.get(key)?.section ?? null;
+    const right = rightByType.get(key)?.section ?? null;
+    const same = Boolean(left && right && left.templateName === right.templateName);
+
+    return {
+      key,
+      typeName: leftByType.get(key)?.typeName ?? rightByType.get(key)?.typeName ?? 'Template',
+      tone: same ? 'same' : left && right ? 'changed' : left ? 'leftOnly' : 'rightOnly',
+      left,
+      right,
+    };
+  });
+}
+
+function groupSectionsByType(sections = []) {
+  const groups = new Map();
+  sections.forEach((section) => {
+    const key = section.templateType?.id ?? section.templateType?.code ?? section.templateType?.name ?? section.templateName;
+    if (!key || groups.has(key)) return;
+    groups.set(String(key), {
+      typeName: section.templateType?.name ?? section.templateType?.code ?? 'Template',
+      section,
+    });
+  });
+  return groups;
+}
+
+function scopeDiffToneClass(tone) {
+  if (tone === 'same') return 'bg-emerald-50/70';
+  if (tone === 'changed') return 'bg-amber-50/80';
+  if (tone === 'leftOnly' || tone === 'rightOnly') return 'bg-rose-50/70';
+  return 'bg-white';
+}
+
+function scopeDiffBadgeVariant(tone) {
+  if (tone === 'same') return 'green';
+  if (tone === 'changed') return 'orange';
+  return 'red';
+}
+
+function scopeDiffLabel(tone) {
+  if (tone === 'same') return 'same';
+  if (tone === 'changed') return 'different';
+  if (tone === 'leftOnly') return 'base only';
+  if (tone === 'rightOnly') return 'compare only';
+  return tone;
 }
 
 function ScopeMatrix({ project, onPick }) {

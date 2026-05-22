@@ -15,6 +15,7 @@ public record SessionSummaryResponse(
         UUID crId,
         LocalDateTime createdAt,
         int changeCount,
-        List<String> scopes
+        List<String> scopes,
+        boolean templateDeleted
 ) {
 }

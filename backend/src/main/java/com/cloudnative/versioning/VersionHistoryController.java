@@ -1,6 +1,7 @@
 package com.cloudnative.versioning;
 
 import com.cloudnative.identity.security.AuthenticatedUser;
+import com.cloudnative.identity.security.RoleGuard;
 import com.cloudnative.versioning.dto.RollbackRequest;
 import com.cloudnative.versioning.dto.RollbackResponse;
 import com.cloudnative.versioning.dto.RestoreRequest;
@@ -14,20 +15,20 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
-
-import static org.springframework.http.HttpStatus.UNAUTHORIZED;
 
 @RestController
 @RequestMapping("/api/versions")
 public class VersionHistoryController {
     private final VersionHistoryService versionHistoryService;
+    private final RoleGuard roleGuard;
 
-    public VersionHistoryController(VersionHistoryService versionHistoryService) {
+    public VersionHistoryController(VersionHistoryService versionHistoryService, RoleGuard roleGuard) {
         this.versionHistoryService = versionHistoryService;
+        this.roleGuard = roleGuard;
     }
 
     @GetMapping("/sessions")
@@ -46,12 +47,9 @@ public class VersionHistoryController {
             @PathVariable UUID id,
             @RequestBody(required = false) RollbackRequest request
     ) {
-        if (authenticatedUser == null) {
-            throw new ResponseStatusException(UNAUTHORIZED, "missing authentication");
-        }
-
+        UUID actorId = requireWriterForSession(authenticatedUser, id);
         String notes = request == null ? null : request.notes();
-        UUID newSessionId = versionHistoryService.rollback(id, authenticatedUser.userId(), notes);
+        UUID newSessionId = versionHistoryService.rollback(id, actorId, notes);
         return new RollbackResponse(newSessionId);
     }
 
@@ -61,13 +59,25 @@ public class VersionHistoryController {
             @PathVariable UUID id,
             @RequestBody(required = false) RestoreRequest request
     ) {
-        if (authenticatedUser == null) {
-            throw new ResponseStatusException(UNAUTHORIZED, "missing authentication");
-        }
-
+        UUID actorId = requireWriterForSession(authenticatedUser, id);
         VersionHistoryService.RestoreResult result = versionHistoryService.restoreSessionState(
-                id, request == null ? null : request.target(), authenticatedUser.userId(),
+                id, request == null ? null : request.target(),
+                actorId,
                 request == null ? null : request.notes());
         return new RestoreResponse(result.newSessionId(), result.changed(), result.message());
+    }
+
+    // Sessions touching override rows must be gated per the projects those rows belong to.
+    // Template-only sessions (no override rows) fall back to the global gate because templates are platform-wide.
+    private UUID requireWriterForSession(AuthenticatedUser user, UUID sessionId) {
+        UUID actorId = roleGuard.requireAuthenticated(user);
+        Set<UUID> projectIds = versionHistoryService.findSessionProjectIds(sessionId);
+        if (projectIds.isEmpty()) {
+            return roleGuard.requireWriterOrAdmin(user);
+        }
+        for (UUID projectId : projectIds) {
+            roleGuard.requireWriterOrAdminFor(user, projectId);
+        }
+        return actorId;
     }
 }

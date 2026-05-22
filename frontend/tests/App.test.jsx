@@ -197,7 +197,7 @@ describe('App auth + workspace integration', () => {
     });
   });
 
-  it('shows backend configuration data in Search after login', async () => {
+  it('shows backend template and project data in Search after login', async () => {
     render(<App />);
 
     fireEvent.change(await screen.findByLabelText('Username'), {
@@ -210,9 +210,10 @@ describe('App auth + workspace integration', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Search' }));
     expect(
-      await screen.findByText('Search backend configurations, templates, projects, change requests, and audit history.'),
+      await screen.findByText('Find templates, projects, change requests, and audit records. Compare same-type template variants when values need to be checked.'),
     ).toBeInTheDocument();
-    expect(await screen.findByText('DB_TIMEOUT')).toBeInTheDocument();
+    expect(await screen.findByText('db-base.yaml')).toBeInTheDocument();
+    expect((await screen.findAllByText('Core API')).length).toBeGreaterThan(0);
   });
 
   it('logs out from sidebar action', async () => {

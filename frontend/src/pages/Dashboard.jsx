@@ -1,188 +1,355 @@
-import {
-  AlertTriangle,
-  ArrowRight,
-  Copy,
-  GitPullRequest,
-  Info,
-  ShieldCheck,
-} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Copy, FolderTree, GitPullRequest, History } from 'lucide-react';
 import { Badge, Card, SectionHeader } from '../components/ui/index.js';
 import { badgeVariant } from '../lib/badgeVariant.js';
-import { changeRequestRows } from '../data/changeRequests.js';
+import { fetchChangeRequests } from '../api/changeRequests.js';
+import { fetchProjects } from '../api/projects.js';
+import { fetchTemplates } from '../api/templates.js';
+import { fetchSessions } from '../api/versions.js';
 import { PAGES } from '../data/navigation.js';
 
-const STATS = [
-  { label: 'Pending Approvals', value: '12', icon: ShieldCheck, color: 'text-amber-600', trend: '3 high-risk requests' },
-  { label: 'Shared Configs In Use', value: '842', icon: Copy, color: 'text-blue-600', trend: 'Across 24 projects' },
-  { label: 'Recent Changes', value: '156', icon: GitPullRequest, color: 'text-emerald-600', trend: 'Last 24 hours' },
-  { label: 'Failed Exports', value: '2', icon: AlertTriangle, color: 'text-rose-600', trend: 'Deployment blocking' },
-];
+function formatDate(iso) {
+  if (!iso) return '';
+  const [date, time = ''] = String(iso).split('T');
+  return `${date} ${time.slice(0, 5)}`.trim();
+}
 
-const HIGH_RISK = [
-  { name: 'DB_TIMEOUT', risk: 'High Risk', projects: 4, impact: 'Production inheritance changed' },
-  { name: 'AUTH_SECRET_KEY', risk: 'High Risk', projects: 42, impact: 'Shared secret rotation pending' },
-  { name: 'KAFKA_RETENTION_MS', risk: 'Medium', projects: 5, impact: 'Template default updated' },
-];
+function parseSessionTitle(title) {
+  if (!title) return { title: '(untitled change)' };
+  const restore = title.match(/^Restore template (.+?) to v(\d+) from Template: \1$/);
+  if (restore) return { title: `Restore ${restore[1]}`, version: `v${restore[2]}` };
+  const templatePrefix = title.match(/^Template: (.+)$/);
+  if (templatePrefix) return { title: templatePrefix[1] };
+  return { title };
+}
 
-const APPROVAL_ACTIVITY = [
-  { title: 'CR-891 approved by secops_lead', time: '42m ago', tone: 'green' },
-  { title: 'CR-892 awaiting Release Manager approval', time: '4h ago', tone: 'orange' },
-  { title: 'CR-890 rejected after staging review', time: '1d ago', tone: 'red' },
-];
+function CardHeader({ title, onViewAll }) {
+  return (
+    <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <h3 className="font-semibold text-slate-900">{title}</h3>
+      <button
+        onClick={onViewAll}
+        className="text-xs text-indigo-600 font-medium hover:underline"
+      >
+        View All
+      </button>
+    </div>
+  );
+}
 
-const EXPORT_ACTIVITY = [
-  { file: 'core-api-prod.yaml', scope: 'Core API / US-West / Prod', result: 'Success' },
-  { file: 'inventory-staging.env', scope: 'Inventory API / APAC / Staging', result: 'Failed' },
-  { file: 'admin-ui-prod.properties', scope: 'Admin UI / Global / Prod', result: 'Success' },
-];
-
-const toneDot = {
-  green: 'bg-emerald-500',
-  orange: 'bg-amber-500',
-  red: 'bg-rose-500',
+const SESSION_TYPE_STYLE = {
+  cr: 'bg-indigo-50 text-indigo-700',
+  direct: 'bg-slate-100 text-slate-600',
+  rollback: 'bg-amber-50 text-amber-700',
+  system: 'bg-slate-100 text-slate-500',
 };
 
-export function Dashboard({ onNavigate, onOpenRequests }) {
+const SESSION_TYPE_LABEL = {
+  cr: 'CR',
+  direct: 'Direct',
+  rollback: 'Rollback',
+  system: 'System',
+};
+
+function countBy(items, keyFn) {
+  return items.reduce((acc, item) => {
+    const key = keyFn(item) ?? 'Unknown';
+    acc[key] = (acc[key] ?? 0) + 1;
+    return acc;
+  }, {});
+}
+
+function TilePopover({ align = 'left', rows, emptyText }) {
+  const positionClass = align === 'right' ? 'right-0' : 'left-0';
+  return (
+    <div
+      className={`absolute ${positionClass} top-full mt-2 w-72 bg-white border border-slate-200 rounded-xl shadow-lg z-20 overflow-hidden`}
+    >
+      {rows.length === 0 ? (
+        <p className="px-4 py-6 text-xs text-slate-400 text-center">{emptyText}</p>
+      ) : (
+        <div className="divide-y divide-slate-100">
+          {rows.map((r) => (
+            <div
+              key={r.label}
+              className="px-4 py-2.5 flex items-center justify-between text-sm"
+            >
+              <span className="text-slate-700 truncate mr-3">{r.label}</span>
+              <span className="text-slate-900 font-medium tabular-nums shrink-0">{r.value}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Dashboard({ onNavigate, onOpenRequests, token }) {
+  const [requests, setRequests] = useState([]);
+  const [projects, setProjects] = useState([]);
+  const [templates, setTemplates] = useState([]);
+  const [sessions, setSessions] = useState([]);
+  const [loadError, setLoadError] = useState(null);
+  const [hoveredTile, setHoveredTile] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadError(null);
+    Promise.allSettled([
+      fetchChangeRequests(token),
+      fetchProjects(token),
+      fetchTemplates(token),
+      fetchSessions(token),
+    ]).then((results) => {
+      if (cancelled) return;
+      const [reqRes, projRes, tplRes, sesRes] = results;
+      if (reqRes.status === 'fulfilled') setRequests(reqRes.value);
+      if (projRes.status === 'fulfilled') setProjects(projRes.value);
+      if (tplRes.status === 'fulfilled') setTemplates(tplRes.value);
+      if (sesRes.status === 'fulfilled') setSessions(sesRes.value);
+      const failed = results.find((r) => r.status === 'rejected');
+      if (failed) setLoadError(failed.reason?.message ?? 'Failed to load');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  const pendingRequests = requests.filter((r) => r.status === 'pending').length;
+  const recentRequests = requests.slice(0, 6);
+  const recentSessions = sessions.slice(0, 6);
+  const projectRows = projects.slice(0, 8);
+
+  const templateDetailRows = Object.entries(countBy(templates, (t) => t.templateType?.name))
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([label, value]) => ({ label, value }));
+
+  const projectDetailRows = projects.slice(0, 6).map((p) => ({
+    label: p.name,
+    value: `${p.scopes?.length ?? 0} scopes`,
+  }));
+
+  const requestsByStatus = countBy(requests, (r) => r.status);
+  const requestDetailRows = ['pending', 'approved', 'rejected'].map((status) => ({
+    label: status[0].toUpperCase() + status.slice(1),
+    value: requestsByStatus[status] ?? 0,
+  }));
+
+  const sessionsByType = countBy(sessions, (s) => s.type ?? 'system');
+  const versionDetailRows = ['cr', 'direct', 'rollback', 'system']
+    .filter((t) => (sessionsByType[t] ?? 0) > 0)
+    .map((t) => ({ label: SESSION_TYPE_LABEL[t], value: sessionsByType[t] }));
+
+  const tiles = [
+    {
+      page: PAGES.TEMPLATES,
+      icon: Copy,
+      label: 'Templates',
+      value: templates.length,
+      detailRows: templateDetailRows,
+      emptyText: 'No templates yet.',
+    },
+    {
+      page: PAGES.PROJECTS,
+      icon: FolderTree,
+      label: 'Projects',
+      value: projects.length,
+      detailRows: projectDetailRows,
+      emptyText: 'No projects yet.',
+    },
+    {
+      page: PAGES.REQUESTS,
+      icon: GitPullRequest,
+      label: 'Requests',
+      value: requests.length,
+      attention: pendingRequests ? `${pendingRequests} pending` : null,
+      onClick: pendingRequests ? () => onOpenRequests('pending') : undefined,
+      detailRows: requestDetailRows,
+      emptyText: 'No requests yet.',
+    },
+    {
+      page: PAGES.VERSIONS,
+      icon: History,
+      label: 'Versions',
+      value: sessions.length,
+      detailRows: versionDetailRows,
+      emptyText: 'No activity yet.',
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      <SectionHeader
-        title="Dashboard"
-        description="Overview of platform health, approvals, and deployment-ready exports."
-      />
+      <SectionHeader title="Dashboard" />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-        {STATS.map((stat) => (
-          <Card key={stat.label} className="p-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">{stat.label}</p>
-                <p className={`text-3xl font-bold mt-1 ${stat.color}`}>{stat.value}</p>
-              </div>
-              <div className={`p-2 rounded-lg bg-slate-50 border border-slate-100 ${stat.color}`}>
-                <stat.icon size={20} />
-              </div>
+      {loadError ? (
+        <Card className="px-5 py-3 text-xs text-rose-600">
+          Some data failed to load: {loadError}
+        </Card>
+      ) : null}
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {tiles.map((tile, index) => {
+          const handleClick = tile.onClick ?? (() => onNavigate(tile.page));
+          const isHovered = hoveredTile === tile.page;
+          const popoverAlign = index >= tiles.length / 2 ? 'right' : 'left';
+          return (
+            <div
+              key={tile.page}
+              className="relative"
+              onMouseEnter={() => setHoveredTile(tile.page)}
+              onMouseLeave={() => setHoveredTile(null)}
+            >
+              <button
+                type="button"
+                onClick={handleClick}
+                className="w-full text-left bg-white border border-slate-200 rounded-xl shadow-sm px-4 py-4 hover:border-indigo-300 hover:shadow transition"
+              >
+                <div className="flex items-center gap-2 text-slate-500">
+                  <tile.icon size={16} />
+                  <span className="text-xs font-medium uppercase tracking-wider">{tile.label}</span>
+                </div>
+                <p className="text-3xl font-semibold text-slate-900 mt-2">
+                  {tile.value ?? <span className="text-slate-300">—</span>}
+                </p>
+                {tile.attention ? (
+                  <p className="text-xs text-amber-600 mt-1">{tile.attention}</p>
+                ) : null}
+              </button>
+              {isHovered ? (
+                <TilePopover
+                  align={popoverAlign}
+                  rows={tile.detailRows}
+                  emptyText={tile.emptyText}
+                />
+              ) : null}
             </div>
-            <p className="text-xs text-slate-400 mt-4 flex items-center gap-1">
-              <Info size={12} /> {stat.trend}
-            </p>
-          </Card>
-        ))}
+          );
+        })}
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        <Card className="xl:col-span-7 overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-            <h3 className="font-semibold text-slate-900">Recent Change Requests</h3>
-            <button
-              onClick={() => onNavigate(PAGES.REQUESTS)}
-              className="text-xs text-indigo-600 font-medium hover:underline"
-            >
-              View All
-            </button>
-          </div>
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-slate-500 text-left">
-              <tr>
-                <th className="px-5 py-3 font-medium">Request ID</th>
-                <th className="px-5 py-3 font-medium">Title</th>
-                <th className="px-5 py-3 font-medium">Scope</th>
-                <th className="px-5 py-3 font-medium">Risk</th>
-                <th className="px-5 py-3 font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-600">
-              {changeRequestRows.map((row) => (
-                <tr key={row.id} className="hover:bg-slate-50 cursor-pointer">
-                  <td className="px-5 py-3 font-mono text-xs">{row.id}</td>
-                  <td className="px-5 py-3 font-medium text-slate-900">{row.title}</td>
-                  <td className="px-5 py-3 text-xs">{row.scope}</td>
-                  <td className="px-5 py-3">
-                    <Badge variant={badgeVariant(row.risk)}>{row.risk}</Badge>
-                  </td>
-                  <td className="px-5 py-3">
-                    <Badge variant={badgeVariant(row.status)}>{row.status}</Badge>
-                  </td>
+        <Card className="xl:col-span-7 overflow-hidden flex flex-col">
+          <CardHeader
+            title="Recent Change Requests"
+            onViewAll={() => onNavigate(PAGES.REQUESTS)}
+          />
+          {recentRequests.length === 0 ? (
+            <div className="flex-1 flex flex-col items-center justify-center px-5 py-10 text-center">
+              <GitPullRequest size={32} className="text-slate-300 mb-3" />
+              <p className="text-sm text-slate-500">No change requests yet.</p>
+              <button
+                onClick={() => onNavigate(PAGES.REQUESTS)}
+                className="mt-3 text-xs text-indigo-600 font-medium hover:underline"
+              >
+                Open Requests →
+              </button>
+            </div>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-slate-500 text-left">
+                <tr>
+                  <th className="px-5 py-3 font-medium">ID</th>
+                  <th className="px-5 py-3 font-medium">Title</th>
+                  <th className="px-5 py-3 font-medium">Target</th>
+                  <th className="px-5 py-3 font-medium">Submitted</th>
+                  <th className="px-5 py-3 font-medium">Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-slate-600">
+                {recentRequests.map((row) => (
+                  <tr
+                    key={row.id}
+                    onClick={() => onNavigate(PAGES.REQUESTS)}
+                    className="hover:bg-slate-50 cursor-pointer"
+                  >
+                    <td className="px-5 py-3 font-mono text-xs">{row.id.slice(0, 8)}</td>
+                    <td className="px-5 py-3 font-medium text-slate-900">{row.title}</td>
+                    <td className="px-5 py-3 text-xs">{row.targetLabel}</td>
+                    <td className="px-5 py-3 text-xs text-slate-400">{formatDate(row.createdAt)}</td>
+                    <td className="px-5 py-3">
+                      <Badge variant={badgeVariant(row.status)}>{row.status}</Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </Card>
 
-        <Card className="xl:col-span-5">
-          <div className="px-5 py-4 border-b border-slate-100">
-            <h3 className="font-semibold text-slate-900">High-Risk Shared Config Changes</h3>
-          </div>
-          <div className="p-5 space-y-4">
-            {HIGH_RISK.map((item) => (
-              <div
-                key={item.name}
-                className="flex items-start justify-between p-3 rounded-lg border border-slate-100 bg-slate-50"
-              >
-                <div>
-                  <p className="text-sm font-mono font-medium text-slate-800">{item.name}</p>
-                  <p className="text-xs text-slate-500 mt-0.5">{item.impact}</p>
-                  <p className="text-[11px] text-slate-400 mt-1">Used in {item.projects} projects</p>
-                </div>
-                <Badge variant={badgeVariant(item.risk)}>{item.risk}</Badge>
-              </div>
-            ))}
+        <Card className="xl:col-span-5 overflow-hidden">
+          <CardHeader title="Recent Activity" onViewAll={() => onNavigate(PAGES.VERSIONS)} />
+          <div className="divide-y divide-slate-100">
+            {recentSessions.length === 0 ? (
+              <p className="px-5 py-8 text-center text-xs text-slate-400">No activity yet.</p>
+            ) : (
+              recentSessions.map((session) => {
+                const typeKey = session.type ?? 'system';
+                const typeStyle = SESSION_TYPE_STYLE[typeKey] ?? SESSION_TYPE_STYLE.system;
+                const typeLabel = SESSION_TYPE_LABEL[typeKey] ?? typeKey;
+                const { title, version } = parseSessionTitle(session.title);
+                return (
+                  <button
+                    key={session.id}
+                    type="button"
+                    onClick={() => onNavigate(PAGES.VERSIONS)}
+                    className="w-full text-left px-5 py-3 hover:bg-slate-50 flex items-start gap-3"
+                  >
+                    <div className="shrink-0 mt-0.5 flex items-center gap-1">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider ${typeStyle}`}
+                      >
+                        {typeLabel}
+                      </span>
+                      {version ? (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-mono font-semibold">
+                          {version}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm text-slate-900 truncate">{title}</p>
+                      <p className="text-xs text-slate-500 truncate">
+                        {session.actor?.name ?? 'system'}
+                        {session.changeCount ? ` · ${session.changeCount} change${session.changeCount === 1 ? '' : 's'}` : ''}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-xs text-slate-400">{session.time}</span>
+                  </button>
+                );
+              })
+            )}
           </div>
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        <Card className="overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-            <h3 className="font-semibold text-slate-900">Recent Approval Activity</h3>
-            <button
-              onClick={() => onOpenRequests('waiting')}
-              className="text-xs text-indigo-600 font-medium hover:underline"
-            >
-              Open Reviewer Queue
-            </button>
-          </div>
-          <div className="p-5 space-y-4">
-            {APPROVAL_ACTIVITY.map((item) => (
-              <div key={item.title} className="flex items-center justify-between p-3 border border-slate-100 rounded-lg">
-                <div className="flex items-center gap-3">
-                  <div className={`w-2.5 h-2.5 rounded-full ${toneDot[item.tone]}`} />
-                  <div>
-                    <p className="text-sm font-medium text-slate-900">{item.title}</p>
-                    <p className="text-xs text-slate-500">{item.time}</p>
-                  </div>
-                </div>
-                <ArrowRight size={14} className="text-slate-300" />
-              </div>
-            ))}
-          </div>
-        </Card>
-
-        <Card className="overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-            <h3 className="font-semibold text-slate-900">Recent Export Activity</h3>
-            <button
-              onClick={() => onNavigate(PAGES.EXPORTS)}
-              className="text-xs text-indigo-600 font-medium hover:underline"
-            >
-              View Export Console
-            </button>
-          </div>
-          <div className="p-5 space-y-4">
-            {EXPORT_ACTIVITY.map((item) => (
-              <div
-                key={item.file}
-                className="flex items-center justify-between p-3 rounded-lg border border-slate-100 bg-slate-50"
+      <Card className="overflow-hidden">
+        <CardHeader title="Projects" onViewAll={() => onNavigate(PAGES.PROJECTS)} />
+        <div className="divide-y divide-slate-100">
+          {projectRows.length === 0 ? (
+            <p className="px-5 py-8 text-center text-xs text-slate-400">No projects yet.</p>
+          ) : (
+            projectRows.map((project) => (
+              <button
+                key={project.id}
+                type="button"
+                onClick={() => onNavigate(PAGES.PROJECTS)}
+                className="w-full text-left px-5 py-3 hover:bg-slate-50 flex items-center gap-4"
               >
-                <div>
-                  <p className="text-sm font-mono text-slate-800">{item.file}</p>
-                  <p className="text-xs text-slate-500 mt-1">{item.scope}</p>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-slate-900 truncate">{project.name}</p>
+                  <p className="text-xs text-slate-500 font-mono truncate">{project.code}</p>
                 </div>
-                <Badge variant={badgeVariant(item.result)}>{item.result}</Badge>
-              </div>
-            ))}
-          </div>
-        </Card>
-      </div>
+                <div className="shrink-0 text-xs text-slate-500">
+                  <span className="font-medium text-slate-900">{project.scopes?.length ?? 0}</span> scopes
+                  <span className="mx-2 text-slate-300">·</span>
+                  <span className="font-medium text-slate-900">{project.templates?.length ?? 0}</span> templates
+                </div>
+              </button>
+            ))
+          )}
+        </div>
+      </Card>
     </div>
   );
 }

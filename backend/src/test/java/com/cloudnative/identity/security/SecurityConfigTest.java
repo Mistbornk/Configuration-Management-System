@@ -45,6 +45,9 @@ class SecurityConfigTest {
     @MockBean
     private UserAccountRepository userAccountRepository;
 
+    @MockBean
+    private RoleGuard roleGuard;
+
     @Test
     void allowsAnonymousRegisterRequests() throws Exception {
         when(authService.register(any())).thenReturn(new AuthResponse(
@@ -108,10 +111,10 @@ class SecurityConfigTest {
     }
 
     @Test
-    void allowsAnonymousAccessToConfigurationEndpoints() throws Exception {
+    void requiresAuthenticationForConfigurationEndpoints() throws Exception {
         when(configurationService.findAll()).thenReturn(List.of());
 
         mockMvc.perform(get("/api/configurations"))
-                .andExpect(status().isOk());
+                .andExpect(status().isUnauthorized());
     }
 }

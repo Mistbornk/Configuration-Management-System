@@ -7,11 +7,11 @@ import { useAutoDismiss } from './hooks/useAutoDismiss.js';
 import { fetchConfigurations } from './api/configurations.js';
 import {
   createTemplate,
-  deleteTemplate,
+  fetchTemplateImpact,
   fetchTemplateTypes,
   fetchTemplates,
-  updateTemplate,
 } from './api/templates.js';
+import { createChangeRequest } from './api/changeRequests.js';
 import {
   addProjectScope,
   cloneProject,
@@ -42,7 +42,8 @@ import {
 function buildNavigationAccess(roles) {
   const roleSet = new Set((roles ?? []).map((role) => role.role));
   const isAdmin = roleSet.has('admin');
-  const canCreateTemplateOrProject = roleSet.has('writer') || roleSet.has('approver') || roleSet.has('admin');
+  const canWrite = roleSet.has('writer') || isAdmin;
+  const canReview = roleSet.has('approver') || isAdmin;
 
   const canAccessPage = (page) => {
     if (page === PAGES.ADMIN) {
@@ -61,7 +62,7 @@ function buildNavigationAccess(roles) {
 
   const fallbackPage = groups[0]?.items[0]?.name ?? PAGES.DASHBOARD;
 
-  return { canAccessPage, groups, fallbackPage, canCreateTemplateOrProject, isAdmin };
+  return { canAccessPage, groups, fallbackPage, canWrite, canReview, isAdmin };
 }
 
 export default function PrototypeUI() {
@@ -111,7 +112,7 @@ export default function PrototypeUI() {
     setConfigsLoading(true);
     setConfigsError(null);
 
-    fetchConfigurations()
+    fetchConfigurations(token)
       .then((items) => {
         if (cancelled) return;
         setConfigs(items);
@@ -129,7 +130,7 @@ export default function PrototypeUI() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [token]);
 
   const loadTemplates = useCallback(async ({ showLoading = true } = {}) => {
     if (showLoading) {
@@ -243,21 +244,45 @@ export default function PrototypeUI() {
   };
 
   const handleUpdateTemplate = async (payload) => {
-    const updated = await updateTemplate(payload, token);
-    setTemplates((current) => current.map((template) => (
-      template.id === updated.id ? updated : template
-    )));
-    setNotification(`Template "${updated.name}" updated.`);
-    return updated;
+    const changeRequest = await createChangeRequest(
+      {
+        targetKind: 'template',
+        configurationId: payload.id,
+        title: `Update template: ${payload.name}`,
+        reason: payload.reason ?? '',
+        action: 'update',
+        templatePayload: {
+          name: payload.name,
+          format: payload.format,
+          rawContent: payload.rawContent,
+          templateTypeId: payload.templateTypeId,
+          status: payload.status,
+        },
+      },
+      token,
+    );
+    setNotification('Change request opened — pending review.');
+    setActivePage(PAGES.REQUESTS);
+    return changeRequest;
   };
 
-  const handleDeleteTemplate = async (templateId) => {
-    await deleteTemplate(templateId, token);
-    setTemplates((current) => current.filter((template) => template.id !== templateId));
-    setNotification('Template deleted.');
+  const handleDeleteTemplate = async (template, reason) => {
+    const changeRequest = await createChangeRequest(
+      {
+        targetKind: 'template',
+        configurationId: template.id,
+        title: `Delete template: ${template.name}`,
+        reason: reason ?? '',
+        action: 'delete',
+      },
+      token,
+    );
+    setNotification('Delete change request opened — pending review.');
+    setActivePage(PAGES.REQUESTS);
+    return changeRequest;
   };
 
-  const handleVersionRollback = async () => {
+  const refreshConfigData = async () => {
     const [, projectItems] = await Promise.all([
       loadTemplates({ showLoading: false }),
       fetchProjects(token),
@@ -323,11 +348,6 @@ export default function PrototypeUI() {
     return updated;
   };
 
-  const handleApprove = () => {
-    setNotification('Configuration approved successfully. Propagating to 12 sites...');
-    setActivePage(PAGES.SEARCH);
-  };
-
   const openRequests = (filter = 'all') => {
     setRequestsFilter(filter);
     setActivePage(PAGES.REQUESTS);
@@ -389,7 +409,6 @@ export default function PrototypeUI() {
               <PageRouter
                 activePage={activePage}
                 onNavigate={navigate}
-                onApprove={handleApprove}
                 onOpenRequests={openRequests}
                 onOpenImpact={openImpact}
                 onProposeChange={openPropose}
@@ -426,10 +445,11 @@ export default function PrototypeUI() {
                 roleOptions={roleOptions}
                 listAdminUsers={listAdminUsers}
                 updateAdminUserRoles={updateAdminUserRoles}
-                canCreateTemplateOrProject={access.canCreateTemplateOrProject}
+                canWrite={access.canWrite}
+                canReview={access.canReview}
                 isAdmin={access.isAdmin}
                 token={token}
-                onVersionRollback={handleVersionRollback}
+                onConfigDataChanged={refreshConfigData}
               />
             </motion.div>
           </AnimatePresence>
@@ -457,7 +477,6 @@ export default function PrototypeUI() {
 function PageRouter({
   activePage,
   onNavigate,
-  onApprove,
   onOpenRequests,
   onOpenImpact,
   onProposeChange,
@@ -494,14 +513,17 @@ function PageRouter({
   roleOptions,
   listAdminUsers,
   updateAdminUserRoles,
-  canCreateTemplateOrProject,
+  canWrite,
+  canReview,
   isAdmin,
   token,
-  onVersionRollback,
+  onConfigDataChanged,
 }) {
   switch (activePage) {
     case PAGES.DASHBOARD:
-      return <Dashboard onNavigate={onNavigate} onOpenRequests={onOpenRequests} />;
+      return (
+        <Dashboard onNavigate={onNavigate} onOpenRequests={onOpenRequests} token={token} />
+      );
     case PAGES.SEARCH:
       return (
         <Search
@@ -512,6 +534,7 @@ function PageRouter({
           projects={projects}
           templates={templates}
           templateTypes={templateTypes}
+          token={token}
         />
       );
     case PAGES.TEMPLATES:
@@ -531,7 +554,9 @@ function PageRouter({
           setNotification={setNotification}
           onOpenImpact={onOpenImpact}
           onProposeChange={onProposeChange}
-          canCreateTemplate={canCreateTemplateOrProject}
+          canCreateTemplate={canWrite}
+          token={token}
+          onFetchTemplateImpact={fetchTemplateImpact}
         />
       );
     case PAGES.PROJECTS:
@@ -544,7 +569,7 @@ function PageRouter({
           setNotification={setNotification}
           onOpenImpact={onOpenImpact}
           onProposeChange={onProposeChange}
-          canCreateProject={canCreateTemplateOrProject}
+          canCreateProject={canWrite}
           loading={projectsLoading}
           error={projectsError}
           onCreateProject={onCreateProject}
@@ -561,14 +586,27 @@ function PageRouter({
         />
       );
     case PAGES.REQUESTS:
-      return <Requests defaultFilter={requestsFilter} onApprove={onApprove} />;
+      return (
+        <Requests
+          defaultFilter={requestsFilter}
+          token={token}
+          currentUser={user}
+          canReview={canReview}
+          canComment={canWrite}
+          isAdmin={isAdmin}
+          setNotification={setNotification}
+          onNavigate={onNavigate}
+          onApplied={onConfigDataChanged}
+        />
+      );
     case PAGES.VERSIONS:
       return (
         <Versions
           onNavigate={onNavigate}
           token={token}
           setNotification={setNotification}
-          onRollbackComplete={onVersionRollback}
+          canRestore={canWrite}
+          onRollbackComplete={onConfigDataChanged}
         />
       );
     case PAGES.EXPORTS:

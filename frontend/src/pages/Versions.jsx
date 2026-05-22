@@ -64,7 +64,7 @@ const TYPE_FILTERS = [
   { id: 'system', label: 'Automated' },
 ];
 
-export function Versions({ onNavigate, token, setNotification, onRollbackComplete }) {
+export function Versions({ onNavigate, token, setNotification, canRestore = false, onRollbackComplete }) {
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [sessions, setSessions] = useState([]);
@@ -73,7 +73,7 @@ export function Versions({ onNavigate, token, setNotification, onRollbackComplet
   const [selectedId, setSelectedId] = useState(null);
   const [selectedDetail, setSelectedDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [restorePending, setRestorePending] = useState(null);
 
   const loadSessions = useCallback(async () => {
@@ -81,6 +81,7 @@ export function Versions({ onNavigate, token, setNotification, onRollbackComplet
     setError(null);
     try {
       const items = await fetchSessions(token);
+      items.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
       setSessions(items);
       setSelectedId((current) =>
         current && items.some((s) => s.id === current) ? current : items[0]?.id ?? null,
@@ -168,6 +169,12 @@ export function Versions({ onNavigate, token, setNotification, onRollbackComplet
     [token, loadSessions, setNotification, onRollbackComplete],
   );
 
+  const openDetails = useCallback((id) => {
+    setSelectedId(id);
+    setSelectedDetail(null);
+    setDetailsOpen(true);
+  }, []);
+
   if (loading) {
     return (
       <div className="space-y-5">
@@ -213,45 +220,27 @@ export function Versions({ onNavigate, token, setNotification, onRollbackComplet
         resultCount={filteredSessions.length}
       />
 
+      <div className="mx-auto max-w-5xl">
+        <Timeline
+          sessions={filteredSessions}
+          selectedId={selectedId}
+          onSelect={openDetails}
+          detailsOpen={detailsOpen}
+          onToggleDetails={() => setDetailsOpen((o) => !o)}
+        />
+      </div>
+
       {detailsOpen ? (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-          <div className="xl:col-span-7">
-            <Timeline
-              sessions={filteredSessions}
-              selectedId={selectedId}
-              onSelect={(id) => {
-                setSelectedId(id);
-                setDetailsOpen(true);
-              }}
-              detailsOpen={detailsOpen}
-              onToggleDetails={() => setDetailsOpen((o) => !o)}
-            />
-          </div>
-          <div className="xl:col-span-5">
-            <Inspector
-              session={selectedDetail}
-              detailLoading={detailLoading}
-              onNavigate={onNavigate}
-              onClose={() => setDetailsOpen(false)}
-              onRestore={handleRestore}
-              restorePending={restorePending}
-            />
-          </div>
-        </div>
-      ) : (
-        <div className="mx-auto max-w-3xl">
-          <Timeline
-            sessions={filteredSessions}
-            selectedId={selectedId}
-            onSelect={(id) => {
-              setSelectedId(id);
-              setDetailsOpen(true);
-            }}
-            detailsOpen={detailsOpen}
-            onToggleDetails={() => setDetailsOpen((o) => !o)}
-          />
-        </div>
-      )}
+        <Inspector
+          session={selectedDetail}
+          detailLoading={detailLoading}
+          onNavigate={onNavigate}
+          onClose={() => setDetailsOpen(false)}
+          onRestore={handleRestore}
+          restorePending={restorePending}
+          canRestore={canRestore}
+        />
+      ) : null}
     </div>
   );
 }
@@ -433,6 +422,9 @@ function TimelineRow({ session, selected, onSelect, showDateHeader }) {
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-[11px] font-mono text-slate-500">{timePart}</span>
             <Badge variant={meta.badge}>{meta.plainLabel}</Badge>
+            {session.templateDeleted ? (
+              <Badge variant="red">Template deleted</Badge>
+            ) : null}
             {session.status === 'pending' ? (
               <Badge variant="amber">Not yet deployed</Badge>
             ) : null}
@@ -459,63 +451,77 @@ function TimelineRow({ session, selected, onSelect, showDateHeader }) {
   );
 }
 
-function Inspector({ session, detailLoading, onNavigate, onClose, onRestore, restorePending }) {
+function Inspector({ session, detailLoading, onNavigate, onClose, onRestore, restorePending, canRestore }) {
   if (detailLoading && !session) {
     return (
-      <Card className="sticky top-0 p-8 text-center text-sm text-slate-500">
-        Loading change details...
-      </Card>
+      <>
+        <div
+          onClick={onClose}
+          className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-[80]"
+        />
+        <Card className="fixed inset-x-0 top-[10vh] mx-auto w-[min(920px,92vw)] max-h-[82vh] p-8 text-center text-sm text-slate-500 z-[90]">
+          Loading change details...
+        </Card>
+      </>
     );
   }
   if (!session) return null;
   const meta = TYPE_META[session.type];
 
   return (
-    <Card className="sticky top-0 overflow-hidden">
-      <div className="px-5 py-2.5 border-b border-slate-100 bg-indigo-50/40 flex items-center gap-2">
-        <ChevronRight size={13} className="text-indigo-400" />
-        <p className="text-[11px] font-bold text-indigo-700 uppercase tracking-widest">
-          Selected change · details
-        </p>
-        <button
-          onClick={onClose}
-          title="Hide details panel"
-          className="ml-auto p-1 rounded-md text-indigo-400 hover:bg-indigo-100 hover:text-indigo-700 transition-colors"
-        >
-          <X size={14} />
-        </button>
-      </div>
-      <div className="p-5 space-y-4">
-        <StorySection session={session} meta={meta} />
+    <>
+      <div
+        onClick={onClose}
+        className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-[80]"
+      />
+      <Card className="fixed inset-x-0 top-[6vh] mx-auto w-[min(980px,92vw)] max-h-[88vh] overflow-hidden z-[90] flex flex-col">
+        <div className="px-5 py-2.5 border-b border-slate-100 bg-indigo-50/40 flex items-center gap-2 shrink-0">
+          <ChevronRight size={13} className="text-indigo-400" />
+          <p className="text-[11px] font-bold text-indigo-700 uppercase tracking-widest">
+            Selected change · details
+          </p>
+          <button
+            onClick={onClose}
+            title="Close details"
+            className="ml-auto p-1 rounded-md text-indigo-400 hover:bg-indigo-100 hover:text-indigo-700 transition-colors"
+          >
+            <X size={14} />
+          </button>
+        </div>
+        <div className="p-5 space-y-4 flex-1 overflow-y-auto">
+          <StorySection session={session} meta={meta} />
 
-        {session.type === 'direct' ? <DirectEditWarning session={session} /> : null}
+          {session.type === 'direct' ? <DirectEditWarning session={session} /> : null}
 
-        <Section label="Why">
-          <WhyBlock session={session} onNavigate={onNavigate} />
-        </Section>
+          <Section label="Why">
+            <WhyBlock session={session} onNavigate={onNavigate} />
+          </Section>
 
-        <Section
-          label={`Changes (${session.changes.length})`}
-        >
-          <div className="space-y-2">
-            {session.changes.map((c, i) => (
-              <ChangeDiffCard key={`${c.key}-${i}`} change={c} />
-            ))}
-          </div>
-        </Section>
+          <Section
+            label={`Changes (${session.changes.length})`}
+          >
+            <div className="space-y-2">
+              {session.changes.map((c, i) => (
+                <ChangeDiffCard key={`${c.key}-${i}`} change={c} />
+              ))}
+            </div>
+          </Section>
 
-        <Section label="Status">
-          <LiveStatusBlock session={session} />
-        </Section>
-
-        <ActionsBlock
-          session={session}
-          onNavigate={onNavigate}
-          onRestore={onRestore}
-          restorePending={restorePending}
-        />
-      </div>
-    </Card>
+          <Section label="Status">
+            <LiveStatusBlock session={session} />
+          </Section>
+        </div>
+        <div className="border-t border-slate-100 bg-white p-4 shrink-0">
+          <ActionsBlock
+            session={session}
+            onNavigate={onNavigate}
+            onRestore={onRestore}
+            restorePending={restorePending}
+            canRestore={canRestore}
+          />
+        </div>
+      </Card>
+    </>
   );
 }
 
@@ -545,6 +551,9 @@ function StorySection({ session, meta }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 flex-wrap">
           <Badge variant={meta.badge}>{meta.plainLabel}</Badge>
+          {session.templateDeleted ? (
+            <Badge variant="red">Template deleted</Badge>
+          ) : null}
           <span className="text-[11px] font-mono text-slate-400">{session.time}</span>
         </div>
         <p className="text-sm text-slate-800 leading-snug mt-1.5">
@@ -655,11 +664,15 @@ function StatusCard({ tone, icon: Icon, text }) {
   );
 }
 
-function ActionsBlock({ session, onNavigate, onRestore, restorePending }) {
-  const cannotRestore = session.status === 'pending' || Boolean(restorePending);
+function ActionsBlock({ session, onNavigate, onRestore, restorePending, canRestore }) {
+  const cannotRestore = !canRestore || session.status === 'pending' || Boolean(restorePending);
   const staleWarn = session.stillApplied === false && session.status === 'deployed';
   const isTemplate = session.resourceKind === 'template';
-  const beforeLabel = isTemplate && session.versionFrom
+  const isDeletedTemplate = isTemplate && session.templateDeleted;
+
+  const beforeLabel = isDeletedTemplate
+    ? 'Restore Template'
+    : isTemplate && session.versionFrom
     ? `Restore v${session.versionFrom}`
     : 'Restore Before';
   const afterLabel = isTemplate && session.versionTo
@@ -669,6 +682,8 @@ function ActionsBlock({ session, onNavigate, onRestore, restorePending }) {
   const restoreTip = cannotRestore
     ? restorePending
       ? 'Restore in progress'
+      : !canRestore
+      ? 'Writer or admin role is required'
       : 'Not deployed yet'
     : staleWarn
     ? 'Restores historical values'
@@ -676,10 +691,10 @@ function ActionsBlock({ session, onNavigate, onRestore, restorePending }) {
 
   return (
     <div className="pt-1 space-y-2">
-      <div className="grid grid-cols-2 gap-2">
+      <div className={`grid gap-2 ${isDeletedTemplate ? 'grid-cols-1' : 'grid-cols-2'}`}>
         <button
           disabled={cannotRestore}
-          title={restoreTip || 'Restore values from before this change'}
+          title={restoreTip || (isDeletedTemplate ? 'Restore this template from deleted state' : 'Restore values from before this change')}
           onClick={() => onRestore?.(session.id, 'before')}
           className={`py-2 rounded-md text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
             staleWarn && !cannotRestore
@@ -689,14 +704,16 @@ function ActionsBlock({ session, onNavigate, onRestore, restorePending }) {
         >
           <Undo2 size={12} /> {restorePending === 'before' ? 'Restoring...' : beforeLabel}
         </button>
-        <button
-          disabled={cannotRestore}
-          title={restoreTip || 'Restore values from after this change'}
-          onClick={() => onRestore?.(session.id, 'after')}
-          className="py-2 rounded-md text-xs font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
-        >
-          <Undo2 size={12} /> {restorePending === 'after' ? 'Restoring...' : afterLabel}
-        </button>
+        {!isDeletedTemplate && (
+          <button
+            disabled={cannotRestore}
+            title={restoreTip || 'Restore values from after this change'}
+            onClick={() => onRestore?.(session.id, 'after')}
+            className="py-2 rounded-md text-xs font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+          >
+            <Undo2 size={12} /> {restorePending === 'after' ? 'Restoring...' : afterLabel}
+          </button>
+        )}
       </div>
       <button
         disabled={!session.crId}

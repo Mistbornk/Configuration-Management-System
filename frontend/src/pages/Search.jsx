@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Database,
@@ -10,25 +10,18 @@ import {
   Layers,
   PanelRightOpen,
   Search as SearchIcon,
-  Settings2,
   X,
 } from 'lucide-react';
 import { Badge, Card, SectionHeader } from '../components/ui/index.js';
 import { auditSessions } from '../data/audits.js';
-import { changeRequestRows } from '../data/changeRequests.js';
+import { fetchChangeRequests } from '../api/changeRequests.js';
 import { templateRows } from '../data/templates.js';
 import { badgeVariant } from '../lib/badgeVariant.js';
 import { formatConfigContent, formatParsedContent } from '../lib/formatConfigContent.js';
 
-const SEARCH_MODES = {
-  GLOBAL: 'global',
-  SCOPED: 'scoped',
-};
-
-const TYPE_FILTERS = ['All', 'Configurations', 'Templates', 'Projects', 'Change Requests', 'Audit'];
+const TYPE_FILTERS = ['All', 'Templates', 'Projects', 'Change Requests', 'Audit'];
 
 const TYPE_META = {
-  Configurations: { icon: Settings2, variant: 'indigo' },
   Templates: { icon: Layers, variant: 'blue' },
   Projects: { icon: FolderTree, variant: 'green' },
   'Change Requests': { icon: GitPullRequest, variant: 'orange' },
@@ -36,32 +29,41 @@ const TYPE_META = {
 };
 
 export function Search({
-  scope,
-  configs = [],
-  configsLoading = false,
-  configsError = null,
   projects = [],
   templates = templateRows,
   templateTypes = [],
+  token,
 }) {
   const [query, setQuery] = useState('');
-  const [mode, setMode] = useState(SEARCH_MODES.GLOBAL);
   const [typeFilter, setTypeFilter] = useState('All');
   const [templateTypeFilter, setTemplateTypeFilter] = useState('all');
-  const [searchScope, setSearchScope] = useState(() => scope ?? getDefaultScope(projects));
   const [selectedFile, setSelectedFile] = useState(null);
   const [diffSelections, setDiffSelections] = useState([]);
+  const [changeRequests, setChangeRequests] = useState([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchChangeRequests(token)
+      .then((rows) => {
+        if (!cancelled) setChangeRequests(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setChangeRequests([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
 
   const records = useMemo(
-    () => buildSearchRecords({ configs, projects, templates }),
-    [configs, projects, templates],
+    () => buildSearchRecords({ projects, templates, changeRequests }),
+    [projects, templates, changeRequests],
   );
   const templateTypeOptions = useMemo(
     () => buildTemplateTypeOptions(templateTypes, templates),
     [templateTypes, templates],
   );
   const trimmedQuery = query.trim().toLowerCase();
-  const activeProject = projects.find((project) => project.name === searchScope?.project) ?? projects[0];
 
   const filteredRecords = useMemo(() => {
     return records.filter((record) => {
@@ -71,41 +73,39 @@ export function Search({
           || (record.type === 'Templates' && record.templateTypeId === templateTypeFilter);
       const matchesQuery =
         trimmedQuery.length === 0 || record.searchText.includes(trimmedQuery);
-      const matchesScope = mode === SEARCH_MODES.GLOBAL || isInScope(record, searchScope);
 
-      return matchesType && matchesTemplateType && matchesQuery && matchesScope;
+      return matchesType && matchesTemplateType && matchesQuery;
     });
-  }, [mode, records, searchScope, templateTypeFilter, trimmedQuery, typeFilter]);
+  }, [records, templateTypeFilter, trimmedQuery, typeFilter]);
 
   const resultLabel = filteredRecords.length === 1 ? 'result' : 'results';
   const [leftConfig, rightConfig] = diffSelections;
 
   const toggleDiffSelection = (record) => {
-    if (record.type !== 'Configurations' && record.type !== 'Templates') return;
+    if (record.type !== 'Templates' && record.type !== 'Projects') return;
 
     setDiffSelections((current) => {
       if (current.some((item) => item.id === record.id)) {
         return current.filter((item) => item.id !== record.id);
       }
 
-      if (record.type === 'Templates') {
-        const sameTypeSelections = current.filter(
-          (item) => item.type === 'Templates' && item.templateTypeId === record.templateTypeId,
-        );
-
-        if (sameTypeSelections.length >= 2) {
-          return [sameTypeSelections[1], record];
+      if (record.type === 'Projects') {
+        const projectSelections = current.filter((item) => item.type === 'Projects');
+        if (projectSelections.length >= 2) {
+          return [projectSelections[1], record];
         }
-
-        return [...sameTypeSelections, record];
+        return [...projectSelections, record];
       }
 
-      const configSelections = current.filter((item) => item.type === 'Configurations');
-      if (configSelections.length >= 2) {
-        return [configSelections[1], record];
+      const sameTypeSelections = current.filter(
+        (item) => item.type === 'Templates' && item.templateTypeId === record.templateTypeId,
+      );
+
+      if (sameTypeSelections.length >= 2) {
+        return [sameTypeSelections[1], record];
       }
 
-      return [...configSelections, record];
+      return [...sameTypeSelections, record];
     });
   };
 
@@ -113,7 +113,7 @@ export function Search({
     <div className="space-y-6">
       <SectionHeader
         title="Search"
-        description="Search backend configurations, templates, projects, change requests, and audit history."
+        description="Find templates, projects, change requests, and audit records. Compare same-type template variants when values need to be checked."
       />
 
       <Card className="p-4">
@@ -176,70 +176,17 @@ export function Search({
               onChange={(event) => setQuery(event.target.value)}
               type="text"
               autoFocus
-              placeholder="Search backend configs, templates, change requests, projects, raw content, or parsed content..."
+              placeholder="Search templates, projects, change requests, audit history, raw content, or parsed content..."
               className="w-full pl-11 pr-4 py-3 rounded-lg border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
-
-          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-            <div className="flex gap-2 flex-wrap">
-              <ScopeModeButton
-                active={mode === SEARCH_MODES.GLOBAL}
-                icon={FileSearch}
-                label="Global"
-                onClick={() => setMode(SEARCH_MODES.GLOBAL)}
-              />
-              <ScopeModeButton
-                active={mode === SEARCH_MODES.SCOPED}
-                icon={FolderTree}
-                label="Current scope"
-                onClick={() => setMode(SEARCH_MODES.SCOPED)}
-              />
-            </div>
-          </div>
-
-          {mode === SEARCH_MODES.SCOPED ? (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3 rounded-lg bg-slate-50 border border-slate-200">
-              <ScopeSelect
-                icon={FolderTree}
-                label="Project"
-                value={searchScope?.project ?? ''}
-                options={projects.map((project) => project.name)}
-                onChange={(projectName) => {
-                  const nextProject = projects.find((project) => project.name === projectName);
-                  setSearchScope({
-                    project: projectName,
-                    site: nextProject?.sites[0] ?? '',
-                    env: nextProject?.environments[0] ?? '',
-                  });
-                }}
-              />
-              <ScopeSelect
-                icon={Database}
-                label="Site"
-                value={searchScope?.site ?? ''}
-                options={activeProject?.sites ?? []}
-                onChange={(site) => setSearchScope((current) => ({ ...current, site }))}
-              />
-              <ScopeSelect
-                icon={Layers}
-                label="Environment"
-                value={searchScope?.env ?? ''}
-                options={activeProject?.environments ?? []}
-                onChange={(env) => setSearchScope((current) => ({ ...current, env }))}
-              />
-            </div>
-          ) : null}
 
         </div>
       </Card>
 
       <div className="flex items-center justify-between">
         <p className="text-sm text-slate-500">
-          Showing <span className="font-semibold text-slate-800">{filteredRecords.length}</span> {resultLabel}
-          {mode === SEARCH_MODES.SCOPED
-            ? ` in ${searchScope?.project} / ${searchScope?.site} / ${searchScope?.env}`
-            : ' globally'}.
+          Showing <span className="font-semibold text-slate-800">{filteredRecords.length}</span> {resultLabel}.
         </p>
         {trimmedQuery ? (
           <button
@@ -251,17 +198,10 @@ export function Search({
         ) : null}
       </div>
 
-      {configsLoading ? (
-        <Card className="p-4 text-sm text-slate-500">Loading backend configuration records...</Card>
-      ) : null}
-
-      {configsError ? (
-        <Card className="p-4 text-sm text-rose-600 bg-rose-50 border-rose-100">{configsError}</Card>
-      ) : null}
-
       <ConfigDiffWorkbench
         left={leftConfig}
         right={rightConfig}
+        onViewFile={setSelectedFile}
         onClear={() => setDiffSelections([])}
         onRemove={(record) => {
           setDiffSelections((current) => current.filter((item) => item.id !== record.id));
@@ -285,54 +225,20 @@ export function Search({
         <Card className="p-10 text-center">
           <SearchIcon size={24} className="mx-auto text-slate-300 mb-3" />
           <p className="text-sm font-semibold text-slate-700">No matching records</p>
-          <p className="text-xs text-slate-400 mt-1">Try global mode or remove a type filter.</p>
+          <p className="text-xs text-slate-400 mt-1">Try a broader keyword or remove a type filter.</p>
         </Card>
       ) : null}
 
       <AnimatePresence>
         {selectedFile ? (
-          <SelectedFileViewer record={selectedFile} onClose={() => setSelectedFile(null)} />
+          <SelectedFileViewer
+            record={selectedFile}
+            onClose={() => setSelectedFile(null)}
+            onViewRecord={setSelectedFile}
+          />
         ) : null}
       </AnimatePresence>
     </div>
-  );
-}
-
-function ScopeModeButton({ active, icon: Icon, label, onClick }) {
-  return (
-    <button
-      onClick={onClick}
-      className={`px-3 py-2 rounded-lg border text-sm font-semibold flex items-center gap-2 transition-colors ${
-        active
-          ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-      }`}
-    >
-      <Icon size={15} />
-      {label}
-    </button>
-  );
-}
-
-function ScopeSelect({ icon: Icon, label, value, options, onChange }) {
-  return (
-    <label className="block">
-      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5 mb-1.5">
-        <Icon size={11} />
-        {label}
-      </span>
-      <select
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-      >
-        {options.map((option) => (
-          <option key={option} value={option}>
-            {option}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }
 
@@ -346,10 +252,10 @@ function ScopeToken({ icon: Icon, value }) {
 }
 
 function SearchResultCard({ record, selected, diffRole, onViewFile, onToggleDiffSelection }) {
-  const meta = TYPE_META[record.type] ?? TYPE_META.Configurations;
+  const meta = TYPE_META[record.type] ?? TYPE_META.Templates;
   const Icon = meta.icon;
-  const canOpen = record.type === 'Configurations' || record.type === 'Templates';
-  const canDiff = record.type === 'Configurations' || record.type === 'Templates';
+  const canOpen = record.type === 'Templates' || record.type === 'Projects';
+  const canDiff = record.type === 'Templates' || record.type === 'Projects';
 
   return (
     <Card
@@ -372,6 +278,8 @@ function SearchResultCard({ record, selected, diffRole, onViewFile, onToggleDiff
             {record.templateType?.name ? <ScopeToken icon={Layers} value={record.templateType.name} /> : null}
             {record.format ? <ScopeToken icon={FileSearch} value={String(record.format).toUpperCase()} /> : null}
             {record.keysCount != null ? <ScopeToken icon={Layers} value={`${record.keysCount} keys`} /> : null}
+            {record.templateRefsCount != null ? <ScopeToken icon={Layers} value={`${record.templateRefsCount} templates`} /> : null}
+            {record.scopeCount != null ? <ScopeToken icon={Database} value={`${record.scopeCount} scopes`} /> : null}
             {record.project ? <ScopeToken icon={FolderTree} value={record.project} /> : null}
             {record.site ? <ScopeToken icon={Database} value={record.site} /> : null}
             {record.env ? <ScopeToken icon={Layers} value={record.env} /> : null}
@@ -410,31 +318,28 @@ function SearchResultCard({ record, selected, diffRole, onViewFile, onToggleDiff
   );
 }
 
-function ConfigDiffWorkbench({ left, right, onClear, onRemove }) {
+function ConfigDiffWorkbench({ left, right, onViewFile, onClear, onRemove }) {
   if (!left && !right) {
     return (
       <Card className="p-4 border-dashed bg-slate-50/60">
         <div className="flex flex-col md:flex-row md:items-center gap-3 text-sm text-slate-500">
           <PanelRightOpen size={17} className="text-slate-400" />
-          <span>Select a configuration or template to view its details, or select two configurations or same-type templates to compare them.</span>
+          <span>Select two same-type templates to compare values, or two projects to compare which templates they reference.</span>
         </div>
       </Card>
     );
   }
 
-  const diffKind = left?.type === 'Templates' && right?.type === 'Templates' ? 'template' : 'configuration';
-  const rows = left && right
-    ? diffKind === 'template'
-      ? buildTemplateValueDiff(left, right)
-      : buildSideBySideDiff(left.diffContent, right.diffContent)
-    : [];
-  const title = diffKind === 'template' ? 'Template Value Diff' : 'Configuration Diff';
-  const description = diffKind === 'template'
-    ? 'Compare two templates under the same type by key path and highlight value differences.'
-    : 'Select two backend configurations from the search results to compare raw content.';
-  const emptyMessage = left?.type === 'Templates' || right?.type === 'Templates'
-    ? 'Pick two templates from the same type to render the value diff.'
-    : 'Pick two configurations to render the side-by-side diff.';
+  const diffKind = left?.type === 'Projects' || right?.type === 'Projects' ? 'project' : 'template';
+  const rows = left && right && diffKind === 'template' ? buildTemplateValueDiff(left, right) : [];
+  const projectRows = left && right && diffKind === 'project' ? buildProjectTemplateDiff(left, right) : [];
+  const title = diffKind === 'project' ? 'Project Template Diff' : 'Template Value Diff';
+  const description = diffKind === 'project'
+    ? 'Compare which template variants are referenced by each project.'
+    : 'Compare two templates under the same type by key path and highlight value differences.';
+  const emptyMessage = diffKind === 'project'
+    ? 'Pick two projects to compare template references.'
+    : 'Pick two templates from the same type to render the value diff.';
 
   return (
     <div className="space-y-4">
@@ -462,22 +367,30 @@ function ConfigDiffWorkbench({ left, right, onClear, onRemove }) {
           <DiffSelectionHeader label="Right" record={right} onRemove={onRemove} />
         </div>
 
-        {left && right ? (
+        {left && right && diffKind === 'project' ? (
+          <ProjectTemplateDiffTable rows={projectRows} onViewFile={onViewFile} />
+        ) : null}
+
+        {left && right && diffKind === 'template' ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 font-mono text-xs">
             <DiffPane side="left" rows={rows} />
             <DiffPane side="right" rows={rows} />
           </div>
-        ) : (
+        ) : null}
+
+        {!(left && right) ? (
           <div className="p-8 text-center text-sm text-slate-500">
             {emptyMessage}
           </div>
-        )}
+        ) : null}
       </Card>
     </div>
   );
 }
 
-function SelectedFileViewer({ record, onClose }) {
+function SelectedFileViewer({ record, onClose, onViewRecord }) {
+  const isProject = record.type === 'Projects';
+
   return (
     <motion.div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/35 backdrop-blur-[2px]"
@@ -498,7 +411,7 @@ function SelectedFileViewer({ record, onClose }) {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <PanelRightOpen size={16} className="text-slate-500" />
-              <h3 className="text-sm font-bold text-slate-900">Selected {record.type === 'Templates' ? 'Template' : 'Configuration'}</h3>
+              <h3 className="text-sm font-bold text-slate-900">Selected {isProject ? 'Project' : 'Template'}</h3>
             </div>
             <p className="text-xs text-slate-500 mt-1 truncate">
               {record.title}
@@ -514,6 +427,10 @@ function SelectedFileViewer({ record, onClose }) {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
+          {isProject ? (
+            <ProjectViewer record={record} onViewRecord={onViewRecord} />
+          ) : (
+            <>
           <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr]">
             <div className="p-4 border-b lg:border-b-0 lg:border-r border-slate-100 bg-white text-sm">
               <MetadataLine label="Type" value={record.type} />
@@ -550,9 +467,139 @@ function SelectedFileViewer({ record, onClose }) {
               </div>
             </div>
           ) : null}
+            </>
+          )}
         </div>
       </motion.div>
     </motion.div>
+  );
+}
+
+function ProjectViewer({ record, onViewRecord }) {
+  return (
+    <div className="p-5 space-y-5">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <MetadataCard label="Scopes" value={record.scopeCount} />
+        <MetadataCard label="Template References" value={record.templateRefsCount} />
+        <MetadataCard label="Owner" value={record.status} />
+      </div>
+
+      <section className="rounded-xl border border-slate-200 overflow-hidden">
+        <div className="px-4 py-3 bg-slate-50 border-b border-slate-100">
+          <p className="text-xs font-bold text-slate-700">Templates referenced by this project</p>
+          <p className="mt-1 text-xs text-slate-500">
+            These are grouped by template type and template name across the project scopes currently loaded in the UI.
+          </p>
+        </div>
+        <div className="divide-y divide-slate-100">
+          {record.templateRefs?.length ? record.templateRefs.map((ref) => (
+            <ProjectTemplateRefRow key={ref.key} refItem={ref} onViewRecord={onViewRecord} />
+          )) : (
+            <p className="px-4 py-8 text-center text-sm text-slate-400">
+              No template references found for this project.
+            </p>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function MetadataCard({ label, value }) {
+  return (
+    <div className="rounded-lg border border-slate-100 bg-slate-50 p-3">
+      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{label}</p>
+      <p className="mt-1 text-sm font-bold text-slate-800">{value ?? '—'}</p>
+    </div>
+  );
+}
+
+function ProjectTemplateRefRow({ refItem, onViewRecord }) {
+  return (
+    <div className="px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="blue">{refItem.typeName}</Badge>
+          {refItem.format ? <Badge variant="neutral">{String(refItem.format).toUpperCase()}</Badge> : null}
+          {refItem.status ? <Badge variant={badgeVariant(refItem.status)}>{refItem.status}</Badge> : null}
+        </div>
+        <p className="mt-2 text-sm font-bold text-slate-900 break-words">{refItem.templateName}</p>
+        <p className="mt-1 text-xs text-slate-500">
+          Used in {refItem.scopeLabels.length} scope{refItem.scopeLabels.length === 1 ? '' : 's'}
+        </p>
+      </div>
+      {refItem.record ? (
+        <button
+          onClick={() => onViewRecord(refItem.record)}
+          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 transition-colors"
+        >
+          View Template
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function ProjectTemplateDiffTable({ rows, onViewFile }) {
+  const counts = rows.reduce((acc, row) => {
+    acc[row.tone] = (acc[row.tone] ?? 0) + 1;
+    return acc;
+  }, {});
+
+  return (
+    <div>
+      <div className="px-4 py-3 border-b border-slate-100 bg-white flex flex-wrap gap-2">
+        <Badge variant="green">{counts.same ?? 0} same</Badge>
+        <Badge variant="orange">{counts.changed ?? 0} different</Badge>
+        <Badge variant="red">{(counts.leftOnly ?? 0) + (counts.rightOnly ?? 0)} one-sided</Badge>
+      </div>
+      <div className="divide-y divide-slate-100">
+        {rows.map((row) => (
+          <div key={row.key} className={`grid grid-cols-1 lg:grid-cols-[220px_1fr_1fr] ${projectDiffToneClass(row.tone)}`}>
+            <div className="px-4 py-3 border-b lg:border-b-0 lg:border-r border-slate-100">
+              <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Template Type</p>
+              <p className="mt-1 text-sm font-bold text-slate-900">{row.typeName}</p>
+              <Badge variant={projectDiffBadgeVariant(row.tone)}>{projectDiffLabel(row.tone)}</Badge>
+            </div>
+            <ProjectDiffSide side="left" item={row.left} onViewFile={onViewFile} />
+            <ProjectDiffSide side="right" item={row.right} onViewFile={onViewFile} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ProjectDiffSide({ side, item, onViewFile }) {
+  return (
+    <div className="px-4 py-3 border-b lg:border-b-0 lg:border-r last:border-r-0 border-slate-100">
+      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{side}</p>
+      {item ? (
+        <div className="mt-2 space-y-2">
+          <p className="text-xs text-slate-500">
+            {item.scopeLabels.length} scope{item.scopeLabels.length === 1 ? '' : 's'}
+            {item.format ? ` / ${String(item.format).toUpperCase()}` : ''}
+          </p>
+          <div className="space-y-1.5">
+            {item.items.map((template) => (
+              <div key={template.key} className="flex items-center justify-between gap-2 rounded-lg border border-white/70 bg-white/70 px-2.5 py-2">
+                <p className="text-xs font-bold text-slate-900 break-words">{template.templateName}</p>
+                {template.record ? (
+                  <button
+                    onClick={() => onViewFile(template.record)}
+                    className="shrink-0 px-2 py-1 rounded-md border border-slate-200 bg-white text-[10px] font-bold text-slate-600 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 transition-colors"
+                  >
+                    View
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <p className="mt-2 text-sm text-slate-400">No template selected for this type.</p>
+      )}
+    </div>
   );
 }
 
@@ -647,26 +694,10 @@ function DiffPane({ side, rows }) {
   );
 }
 
-function buildSearchRecords({ configs, projects, templates }) {
-  const configRecords = configs.map((config) => ({
-    id: `config-${config.id}`,
-    type: 'Configurations',
-    title: config.name,
-    description: `${String(config.format ?? '').toUpperCase()} configuration v${config.version ?? 1}. Updated ${formatDateTime(config.updatedAt)}.`,
-    status: config.status,
-    format: config.format,
-    version: config.version,
-    updatedAt: formatDateTime(config.updatedAt),
-    project: inferBackendProject(config),
-    site: 'Global',
-    env: inferBackendEnv(config),
-    diffContent: formatConfigContent(config.format, config.rawContent, config.parsedContent),
-    rawContent: config.rawContent,
-    parsedContent: config.parsedContent,
-  }));
-
+function buildSearchRecords({ projects, templates, changeRequests = [] }) {
   const templateRecords = templates.map((template) => ({
     id: `template-${template.id}`,
+    sourceId: template.id,
     type: 'Templates',
     title: template.name,
     description: `${template.templateType?.name ?? 'Template'} value variant with ${template.keysCount ?? 0} detected keys. Updated ${formatDateTime(template.updatedAt)}.`,
@@ -686,30 +717,34 @@ function buildSearchRecords({ configs, projects, templates }) {
     parsedContent: template.parsedContent,
   }));
 
-  const projectRecords = projects.map((project) => ({
-    id: `project-${project.name}`,
-    type: 'Projects',
-    title: project.name,
-    description: `${project.summary}. Owner: ${project.owner}. Templates: ${project.templates.join(', ')}.`,
-    status: project.owner,
-    project: project.name,
-    site: project.sites[0],
-    env: project.environments[0],
-  }));
-
-  const requestRecords = changeRequestRows.map((request) => {
-    const [project, site, env] = parseScope(request.scope);
+  const projectRecords = projects.map((project) => {
+    const templateRefs = collectProjectTemplateRefs(project, templateRecords);
     return {
-      id: `request-${request.id}`,
-      type: 'Change Requests',
-      title: `${request.id} · ${request.title}`,
-      description: `${request.summary} Linked configs: ${request.linkedConfigs.join(', ')}.`,
-      status: request.status,
-      project,
-      site,
-      env,
+      id: `project-${project.id ?? project.name}`,
+      type: 'Projects',
+      title: project.name,
+      description: `${project.summary}. Template refs: ${templateRefs.map((ref) => ref.templateName).join(', ')}.`,
+      status: project.owner,
+      project: project.name,
+      site: project.sites?.[0],
+      env: project.environments?.[0],
+      scopeCount: project.scopes?.length ?? 0,
+      templateRefsCount: templateRefs.length,
+      templateRefs,
     };
   });
+
+  const requestRecords = changeRequests.map((request) => ({
+    id: `request-${request.id}`,
+    type: 'Change Requests',
+    title: request.title,
+    description: `${request.targetKind} change request · status ${request.status}. `
+      + `Target: ${request.targetLabel}. Submitted by ${request.requesterName ?? 'unknown'}.`,
+    status: request.status,
+    project: null,
+    site: null,
+    env: null,
+  }));
 
   const auditRecords = auditSessions.map((session) => {
     const firstChange = session.changes[0] ?? {};
@@ -726,7 +761,6 @@ function buildSearchRecords({ configs, projects, templates }) {
   });
 
   return [
-    ...configRecords,
     ...templateRecords,
     ...projectRecords,
     ...requestRecords,
@@ -780,6 +814,132 @@ function getDiffRole(record, selections) {
   if (index === 0) return 'Left';
   if (index === 1) return 'Right';
   return null;
+}
+
+function collectProjectTemplateRefs(project, templateRecords) {
+  const refs = new Map();
+  const templatesById = new Map(templateRecords.map((record) => [normalizeKey(record.sourceId), record]));
+  const templatesByName = new Map(templateRecords.map((record) => [record.title, record]));
+
+  const addRef = (source, scopeLabel = 'Project default') => {
+    if (!source) return;
+    const templateName = source.templateName ?? source.name;
+    const templateId = source.templateId ?? source.id;
+    if (!templateName && !templateId) return;
+
+    const matchedRecord = templatesById.get(normalizeKey(templateId)) ?? templatesByName.get(templateName);
+    const type = source.templateType ?? matchedRecord?.templateType ?? {};
+    const typeKey = getTemplateTypeKey(type) ?? 'unknown';
+    const refKey = `${typeKey}:${normalizeKey(templateId) || templateName}`;
+
+    if (!refs.has(refKey)) {
+      refs.set(refKey, {
+        key: refKey,
+        typeKey,
+        typeName: type.name ?? type.code ?? 'Untyped',
+        templateId,
+        templateName: templateName ?? matchedRecord?.title ?? 'Untitled template',
+        status: source.status ?? matchedRecord?.status,
+        format: source.format ?? matchedRecord?.format,
+        scopeLabels: [],
+        record: matchedRecord ?? buildTemplateRecordFromRef(source),
+      });
+    }
+
+    const ref = refs.get(refKey);
+    if (!ref.scopeLabels.includes(scopeLabel)) {
+      ref.scopeLabels.push(scopeLabel);
+    }
+  };
+
+  (project.templateSelections ?? []).forEach((selection) => addRef(selection));
+  (project.scopes ?? []).forEach((scope) => {
+    const scopeLabel = [scope.siteName, scope.environmentName].filter(Boolean).join(' / ') || 'Project scope';
+    const sections = scope.sections ?? scope.configSections ?? scope.templates ?? [];
+    sections.forEach((section) => addRef(section, scopeLabel));
+  });
+
+  return Array.from(refs.values()).sort((left, right) => (
+    left.typeName.localeCompare(right.typeName) || left.templateName.localeCompare(right.templateName)
+  ));
+}
+
+function buildTemplateRecordFromRef(ref) {
+  if (!ref.rawContent && !ref.parsedContent) return null;
+
+  return {
+    id: `template-ref-${ref.templateId ?? ref.templateName ?? ref.name}`,
+    sourceId: ref.templateId ?? ref.id,
+    type: 'Templates',
+    title: ref.templateName ?? ref.name ?? 'Untitled template',
+    description: `${ref.templateType?.name ?? 'Template'} referenced by a project scope.`,
+    status: ref.status,
+    format: ref.format,
+    version: ref.version,
+    updatedAt: formatDateTime(ref.updatedAt),
+    templateType: ref.templateType,
+    templateTypeId: getTemplateTypeKey(ref.templateType),
+    keysCount: ref.keysCount ?? ref.keyPaths?.length ?? ref.keys?.length ?? 0,
+    keys: ref.keys ?? (ref.keyPaths ?? []).map((key) => ({ key, defaultValue: lookupValue(ref.parsedContent, key) })),
+    diffContent: formatConfigContent(ref.format, ref.rawContent, ref.parsedContent),
+    rawContent: ref.rawContent,
+    parsedContent: ref.parsedContent,
+  };
+}
+
+function buildProjectTemplateDiff(leftProject, rightProject) {
+  const leftByType = groupRefsByType(leftProject.templateRefs);
+  const rightByType = groupRefsByType(rightProject.templateRefs);
+  const typeKeys = Array.from(new Set([...leftByType.keys(), ...rightByType.keys()])).sort((left, right) => {
+    const leftName = leftByType.get(left)?.typeName ?? rightByType.get(left)?.typeName ?? left;
+    const rightName = leftByType.get(right)?.typeName ?? rightByType.get(right)?.typeName ?? right;
+    return leftName.localeCompare(rightName);
+  });
+
+  return typeKeys.map((typeKey) => {
+    const left = leftByType.get(typeKey) ?? null;
+    const right = rightByType.get(typeKey) ?? null;
+    const leftNames = left?.items.map((item) => item.templateName).sort().join(', ') ?? '';
+    const rightNames = right?.items.map((item) => item.templateName).sort().join(', ') ?? '';
+    const same = Boolean(left && right && leftNames === rightNames);
+
+    return {
+      key: typeKey,
+      typeName: left?.typeName ?? right?.typeName ?? 'Untyped',
+      tone: same ? 'same' : left && right ? 'changed' : left ? 'leftOnly' : 'rightOnly',
+      left: left ? summarizeProjectRefGroup(left) : null,
+      right: right ? summarizeProjectRefGroup(right) : null,
+    };
+  });
+}
+
+function groupRefsByType(refs = []) {
+  const groups = new Map();
+  refs.forEach((ref) => {
+    if (!groups.has(ref.typeKey)) {
+      groups.set(ref.typeKey, {
+        typeKey: ref.typeKey,
+        typeName: ref.typeName,
+        items: [],
+      });
+    }
+    groups.get(ref.typeKey).items.push(ref);
+  });
+  return groups;
+}
+
+function summarizeProjectRefGroup(group) {
+  const names = group.items.map((item) => item.templateName).sort();
+  const scopeLabels = Array.from(new Set(group.items.flatMap((item) => item.scopeLabels))).sort();
+  const firstViewable = group.items.find((item) => item.record)?.record ?? null;
+
+  return {
+    templateName: names.join(', '),
+    scopeLabels,
+    format: group.items.map((item) => item.format).filter(Boolean)[0],
+    items: group.items,
+    record: firstViewable,
+  };
 }
 
 function buildTemplateValueDiff(leftRecord, rightRecord) {
@@ -847,58 +1007,23 @@ function stringifyDiffValue(value) {
   return JSON.stringify(value);
 }
 
-function buildSideBySideDiff(leftContent, rightContent) {
-  const leftLines = String(leftContent ?? '').split('\n');
-  const rightLines = String(rightContent ?? '').split('\n');
-  const maxLength = Math.max(leftLines.length, rightLines.length);
-
-  return Array.from({ length: maxLength }, (_, index) => {
-    const leftText = leftLines[index] ?? '';
-    const rightText = rightLines[index] ?? '';
-    const leftMissing = index >= leftLines.length;
-    const rightMissing = index >= rightLines.length;
-    const same = leftText === rightText;
-
-    return {
-      left: {
-        number: leftMissing ? null : index + 1,
-        text: leftText,
-        tone: same ? 'same' : rightMissing ? 'removed' : 'changed',
-      },
-      right: {
-        number: rightMissing ? null : index + 1,
-        text: rightText,
-        tone: same ? 'same' : leftMissing ? 'added' : 'changed',
-      },
-    };
-  });
-}
-
 function diffToneClass(tone) {
   if (tone === 'same') return 'bg-emerald-50';
   if (tone === 'removed' || tone === 'added' || tone === 'changed') return 'bg-rose-50';
   return 'bg-white';
 }
 
-function isInScope(record, scope) {
-  if (!scope) return true;
-
-  const projectMatches = !record.project || record.project === scope.project;
-  const siteMatches = !record.site || record.site === scope.site || record.site === 'Global' || scope.site === 'Global';
-  const envMatches = !record.env || record.env === scope.env;
-
-  return projectMatches && siteMatches && envMatches;
+function projectDiffToneClass(tone) {
+  if (tone === 'same') return 'bg-emerald-50/70';
+  if (tone === 'changed') return 'bg-amber-50/80';
+  if (tone === 'leftOnly' || tone === 'rightOnly') return 'bg-rose-50/70';
+  return 'bg-white';
 }
 
-function getDefaultScope(projects) {
-  const project = projects[0];
-  if (!project) return null;
-
-  return {
-    project: project.name,
-    site: project.sites[0] ?? '',
-    env: project.environments[0] ?? '',
-  };
+function projectDiffBadgeVariant(tone) {
+  if (tone === 'same') return 'green';
+  if (tone === 'changed') return 'orange';
+  return 'red';
 }
 
 function parseScope(scope) {
@@ -906,18 +1031,34 @@ function parseScope(scope) {
   return [parts[0], parts[1], parts[2]];
 }
 
-function inferBackendProject(config) {
-  const text = `${config.name} ${config.rawContent ?? ''}`.toLowerCase();
-  if (text.includes('admin')) return 'Admin UI';
-  if (text.includes('inventory')) return 'Inventory API';
-  return 'Core API';
+function projectDiffLabel(tone) {
+  if (tone === 'same') return 'same';
+  if (tone === 'changed') return 'different';
+  if (tone === 'leftOnly') return 'left only';
+  if (tone === 'rightOnly') return 'right only';
+  return tone;
 }
 
-function inferBackendEnv(config) {
-  const text = `${config.name} ${config.rawContent ?? ''}`.toLowerCase();
-  if (text.includes('staging')) return 'Staging';
-  if (text.includes('development') || text.includes('dev')) return 'Development';
-  return 'Production';
+function normalizeKey(value) {
+  return value === undefined || value === null ? '' : String(value);
+}
+
+function lookupValue(root, path) {
+  if (!root || !path) return '-';
+
+  const segments = path.replaceAll('[', '.[').split('.').filter(Boolean);
+  let current = root;
+  for (const segment of segments) {
+    if (segment.startsWith('[')) {
+      current = Array.isArray(current) ? current[Number(segment.slice(1, -1))] : undefined;
+    } else {
+      current = current?.[segment];
+    }
+
+    if (current === undefined || current === null) return '-';
+  }
+
+  return typeof current === 'object' ? JSON.stringify(current) : String(current);
 }
 
 function formatDateTime(value) {

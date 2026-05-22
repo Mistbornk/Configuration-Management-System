@@ -5,6 +5,8 @@ import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
 import com.cloudnative.configuration.dto.TemplateCreateRequest;
 import com.cloudnative.configuration.dto.TemplateUpdateRequest;
 import com.cloudnative.identity.security.AuthenticatedUser;
+import com.cloudnative.identity.security.RoleGuard;
+import com.cloudnative.project.ProjectCompositionService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -273,45 +275,6 @@ class ConfigurationControllerTest {
                 .andExpect(status().isNotFound());
     }
 
-    @Test
-    void updatesTemplateFragment() throws Exception {
-        configurationService.templates.add(configurationService.sampleTemplate());
-        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                new AuthenticatedUser(UUID.randomUUID(), "template-editor"),
-                null
-        ));
-
-        try {
-            mockMvc.perform(put("/api/templates/{id}", CONFIGURATION_ID)
-                            .contentType(APPLICATION_JSON)
-                            .content("""
-                                    {
-                                      "name": "db-prod.json",
-                                      "format": "json",
-                                      "rawContent": "{\\"db\\":{\\"timeout\\":\\"60s\\"}}",
-                                      "templateTypeId": "%s",
-                                      "status": "active"
-                                    }
-                                    """.formatted(TEMPLATE_TYPE_ID)))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.id").value(CONFIGURATION_ID.toString()))
-                    .andExpect(jsonPath("$.name").value("db-prod.json"))
-                    .andExpect(jsonPath("$.format").value("json"))
-                    .andExpect(jsonPath("$.status").value("active"))
-                    .andExpect(jsonPath("$.parsedContent.db.timeout").value("60s"));
-        } finally {
-            SecurityContextHolder.clearContext();
-        }
-    }
-
-    @Test
-    void deletesTemplateFragment() throws Exception {
-        configurationService.templates.add(configurationService.sampleTemplate());
-
-        mockMvc.perform(delete("/api/templates/{id}", CONFIGURATION_ID))
-                .andExpect(status().isNoContent());
-    }
-
     @TestConfiguration
     static class TestConfig {
         @Bean
@@ -335,6 +298,16 @@ class ConfigurationControllerTest {
                 TemplateKeyPathExtractor templateKeyPathExtractor
         ) {
             return new TemplateMetadataService(configurationRepository, templateKeyPathExtractor);
+        }
+
+        @Bean
+        ProjectCompositionService projectCompositionService() {
+            return mock(ProjectCompositionService.class);
+        }
+
+        @Bean
+        RoleGuard roleGuard() {
+            return mock(RoleGuard.class);
         }
     }
 
@@ -412,7 +385,8 @@ class ConfigurationControllerTest {
         }
 
         @Override
-        public Configuration updateTemplate(UUID id, TemplateUpdateRequest request, UUID actorId) {
+        public Configuration applyTemplateUpdate(
+                UUID id, TemplateUpdateRequest request, UUID actorId, UUID sessionId) {
             Configuration template = findTemplateById(id);
             template.updateTemplate(
                     request.name(),
@@ -426,9 +400,11 @@ class ConfigurationControllerTest {
         }
 
         @Override
-        public void deleteTemplate(UUID id) {
+        public Configuration applyTemplateDelete(UUID id, UUID actorId, UUID sessionId) {
             Configuration template = findTemplateById(id);
+            template.markDeleted();
             templates.remove(template);
+            return template;
         }
 
         @Override
