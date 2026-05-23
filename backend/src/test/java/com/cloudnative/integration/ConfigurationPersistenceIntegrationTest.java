@@ -12,6 +12,7 @@ import com.cloudnative.configuration.TemplateTypeRepository;
 import com.cloudnative.configuration.dto.ConfigurationCreateRequest;
 import com.cloudnative.configuration.dto.ConfigurationUpdateRequest;
 import com.cloudnative.configuration.dto.TemplateCreateRequest;
+import com.cloudnative.versioning.VersionHistoryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -21,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -67,6 +69,9 @@ class ConfigurationPersistenceIntegrationTest {
 
     @Autowired
     private TemplateTypeRepository templateTypeRepository;
+
+    @MockBean
+    private VersionHistoryService versionHistoryService;
 
     @PersistenceContext
     private EntityManager entityManager;
