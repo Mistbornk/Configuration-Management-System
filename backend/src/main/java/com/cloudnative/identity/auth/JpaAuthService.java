@@ -20,6 +20,7 @@ import com.cloudnative.identity.role.UserRoleAssignmentRepository;
 import com.cloudnative.identity.security.JwtTokenService;
 import com.cloudnative.identity.user.UserAccount;
 import com.cloudnative.identity.user.UserAccountRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +47,7 @@ public class JpaAuthService implements AuthService {
     private final ScopeRepository scopeRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenService jwtTokenService;
+    private final String quickAdminPassword;
 
     public JpaAuthService(
             UserAccountRepository userAccountRepository,
@@ -54,7 +56,8 @@ public class JpaAuthService implements AuthService {
             ProjectRepository projectRepository,
             ScopeRepository scopeRepository,
             PasswordEncoder passwordEncoder,
-            JwtTokenService jwtTokenService
+            JwtTokenService jwtTokenService,
+            @Value("${QUICK_ADMIN_PASSWORD:${app.security.quick-admin-password:}}") String quickAdminPassword
     ) {
         this.userAccountRepository = userAccountRepository;
         this.userRoleAssignmentRepository = userRoleAssignmentRepository;
@@ -63,6 +66,7 @@ public class JpaAuthService implements AuthService {
         this.scopeRepository = scopeRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenService = jwtTokenService;
+        this.quickAdminPassword = quickAdminPassword;
     }
 
     @Override
@@ -267,6 +271,9 @@ public class JpaAuthService implements AuthService {
     }
 
     private boolean isAdminTestCredential(String username, String password) {
-        return "admin".equalsIgnoreCase(username) && "admin".equals(password);
+        return "admin".equalsIgnoreCase(username)
+                && quickAdminPassword != null
+                && !quickAdminPassword.isBlank()
+                && quickAdminPassword.equals(password);
     }
 }
