@@ -436,8 +436,9 @@ public class VersionHistoryService {
         if (next.isPresent()) {
             afterState = snapshotState(next.get());
         } else if (templateDeleted) {
+            Configuration deletedTemplate = template.orElseThrow();
             afterState = new TemplateVersionState(
-                    template.get().getVersion(), "", objectMapper.createObjectNode());
+                    deletedTemplate.getVersion(), "", objectMapper.createObjectNode());
         } else if (template.isPresent()) {
             afterState = new TemplateVersionState(
                     template.get().getVersion(),

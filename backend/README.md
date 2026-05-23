@@ -88,6 +88,7 @@ docker start cloud-native-postgres
 DATABASE_URL=jdbc:postgresql://localhost:5432/cloud_native_db
 DATABASE_USERNAME=cloudnative
 DATABASE_PASSWORD=cloudnative
+QUICK_ADMIN_PASSWORD=optional local quick-login password
 ```
 
 backend 會讀這些設定：

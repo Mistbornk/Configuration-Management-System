@@ -71,7 +71,8 @@ class JpaAuthServiceTest {
                 projectRepository,
                 scopeRepository,
                 passwordEncoder,
-                jwtTokenService
+                jwtTokenService,
+                "admin"
         );
     }
 

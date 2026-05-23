@@ -87,7 +87,7 @@ export function Projects({
     [selectedProject],
   );
   const factoryNames = useMemo(
-    () => Array.from(new Set(factoryScopes.map((item) => item.siteName))).sort(),
+    () => Array.from(new Set(factoryScopes.map((item) => item.siteName))).sort(compareText),
     [factoryScopes],
   );
   const envNames = useMemo(
@@ -1344,7 +1344,7 @@ function CloneProjectModal({
     [selectedProject],
   );
   const factoryNames = useMemo(
-    () => Array.from(new Set(factoryScopes.map((item) => item.siteName))).sort(),
+    () => Array.from(new Set(factoryScopes.map((item) => item.siteName))).sort(compareText),
     [factoryScopes],
   );
   const [siteName, setSiteName] = useState(initialSiteName ?? factoryNames[0] ?? null);
@@ -1864,7 +1864,7 @@ function CloneTemplateSourceCard({
   const sourceProjectName = sourceSelection?.projectName ?? source?.projectName ?? baseSource?.projectName ?? projects[0]?.name ?? '';
   const sourceProject = projects.find((project) => project.name === sourceProjectName) ?? projects[0] ?? null;
   const sourceFactoryScopes = getFactoryScopes(sourceProject);
-  const factoryNames = Array.from(new Set(sourceFactoryScopes.map((scope) => scope.siteName))).sort();
+  const factoryNames = Array.from(new Set(sourceFactoryScopes.map((scope) => scope.siteName))).sort(compareText);
   const sourceSiteName = sourceSelection?.siteName ?? source?.siteName ?? baseSource?.siteName ?? factoryNames[0] ?? '';
   const keys = (effectiveSection ?? section).keys ?? ((effectiveSection ?? section).keyPaths ?? []).map((key) => ({ key, defaultValue: '' }));
   const previewKeys = keys.slice(0, 6);
@@ -1879,7 +1879,7 @@ function CloneTemplateSourceCard({
     const nextProjectName = event.target.value;
     const nextProject = projects.find((project) => project.name === nextProjectName);
     const nextScopes = getFactoryScopes(nextProject);
-    const nextSiteName = Array.from(new Set(nextScopes.map((scope) => scope.siteName))).sort()[0];
+    const nextSiteName = Array.from(new Set(nextScopes.map((scope) => scope.siteName))).sort(compareText)[0];
     const nextEnvName = sortEnvironmentNames(Array.from(new Set(
       nextScopes
         .filter((scope) => scope.siteName === nextSiteName)
@@ -2080,6 +2080,10 @@ function sortEnvironmentNames(values) {
   return [...values].sort((left, right) => (
     (order.get(left) ?? 99) - (order.get(right) ?? 99) || left.localeCompare(right)
   ));
+}
+
+function compareText(left, right) {
+  return String(left).localeCompare(String(right));
 }
 
 function buildScopeTemplateDiff(leftSections = [], rightSections = []) {

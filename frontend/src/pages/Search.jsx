@@ -899,8 +899,8 @@ function buildProjectTemplateDiff(leftProject, rightProject) {
   return typeKeys.map((typeKey) => {
     const left = leftByType.get(typeKey) ?? null;
     const right = rightByType.get(typeKey) ?? null;
-    const leftNames = left?.items.map((item) => item.templateName).sort().join(', ') ?? '';
-    const rightNames = right?.items.map((item) => item.templateName).sort().join(', ') ?? '';
+    const leftNames = left?.items.map((item) => item.templateName).sort(compareText).join(', ') ?? '';
+    const rightNames = right?.items.map((item) => item.templateName).sort(compareText).join(', ') ?? '';
     const same = Boolean(left && right && leftNames === rightNames);
 
     return {
@@ -929,8 +929,8 @@ function groupRefsByType(refs = []) {
 }
 
 function summarizeProjectRefGroup(group) {
-  const names = group.items.map((item) => item.templateName).sort();
-  const scopeLabels = Array.from(new Set(group.items.flatMap((item) => item.scopeLabels))).sort();
+  const names = group.items.map((item) => item.templateName).sort(compareText);
+  const scopeLabels = Array.from(new Set(group.items.flatMap((item) => item.scopeLabels))).sort(compareText);
   const firstViewable = group.items.find((item) => item.record)?.record ?? null;
 
   return {
@@ -945,7 +945,7 @@ function summarizeProjectRefGroup(group) {
 function buildTemplateValueDiff(leftRecord, rightRecord) {
   const leftValues = flattenParsedValues(leftRecord.parsedContent);
   const rightValues = flattenParsedValues(rightRecord.parsedContent);
-  const keys = Array.from(new Set([...leftValues.keys(), ...rightValues.keys()])).sort();
+  const keys = Array.from(new Set([...leftValues.keys(), ...rightValues.keys()])).sort(compareText);
 
   return keys.map((key) => {
     const hasLeft = leftValues.has(key);
@@ -1059,6 +1059,10 @@ function lookupValue(root, path) {
   }
 
   return typeof current === 'object' ? JSON.stringify(current) : String(current);
+}
+
+function compareText(left, right) {
+  return String(left).localeCompare(String(right));
 }
 
 function formatDateTime(value) {
