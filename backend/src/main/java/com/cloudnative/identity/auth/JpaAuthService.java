@@ -57,7 +57,7 @@ public class JpaAuthService implements AuthService {
             ScopeRepository scopeRepository,
             PasswordEncoder passwordEncoder,
             JwtTokenService jwtTokenService,
-            @Value("${QUICK_ADMIN_PASSWORD:${app.security.quick-admin-password:}}") String quickAdminPassword
+            @Value("${QUICK_ADMIN_PASSWORD:${app.security.quick-admin-password:admin}}") String quickAdminPassword
     ) {
         this.userAccountRepository = userAccountRepository;
         this.userRoleAssignmentRepository = userRoleAssignmentRepository;

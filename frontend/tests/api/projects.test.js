@@ -117,11 +117,70 @@ describe('projects api', () => {
     });
     expect(config.scope.siteName).toBe('global');
     expect(config.sections[0].keys).toEqual([
-      { key: 'db.timeout', defaultValue: '30s' },
-      { key: 'db.ports[0]', defaultValue: '5432' },
-      { key: 'db.missing', defaultValue: '-' },
+      {
+        key: 'db.timeout',
+        baseValue: '30s',
+        defaultValue: '30s',
+        effectiveValue: '30s',
+        overrideValue: null,
+        overridden: false,
+      },
+      {
+        key: 'db.ports[0]',
+        baseValue: '5432',
+        defaultValue: '5432',
+        effectiveValue: '5432',
+        overrideValue: null,
+        overridden: false,
+      },
+      {
+        key: 'db.missing',
+        baseValue: '-',
+        defaultValue: '-',
+        effectiveValue: '-',
+        overrideValue: null,
+        overridden: false,
+      },
     ]);
     expect(config.sections[0].keysCount).toBe(3);
+  });
+
+  it('fetchProjectScopeConfig uses approved overrides as effective key values', async () => {
+    httpRequest.mockResolvedValue({
+      scope: { id: 'scope-1', siteCode: 'global', environmentCode: 'default' },
+      sections: [
+        {
+          templateName: 'db-prod.yaml',
+          keyPaths: ['db.timeout', 'db.pool'],
+          parsedContent: { db: { timeout: '30s', pool: { max: 5 } } },
+          overrides: [
+            { configKey: 'db.timeout', value: '45s', isDeleted: false },
+            { configKey: 'db.pool', value: { max: 10 }, isDeleted: false },
+          ],
+        },
+      ],
+    });
+
+    const config = await fetchProjectScopeConfig('project-1', 'scope-1', 'token-10');
+
+    expect(config.sections[0].keys).toEqual([
+      {
+        key: 'db.timeout',
+        baseValue: '30s',
+        defaultValue: '45s',
+        effectiveValue: '45s',
+        overrideValue: '45s',
+        overridden: true,
+      },
+      {
+        key: 'db.pool',
+        baseValue: '{"max":5}',
+        defaultValue: '{"max":10}',
+        effectiveValue: '{"max":10}',
+        overrideValue: '{"max":10}',
+        overridden: true,
+      },
+    ]);
   });
 
   it('normalizeProject handles empty scopes and singular summary text', () => {

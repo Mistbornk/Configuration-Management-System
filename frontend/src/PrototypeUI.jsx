@@ -348,6 +348,30 @@ export default function PrototypeUI() {
     return updated;
   };
 
+  const handleCreateOverrideRequest = async ({ project, scope, section, items, reason }) => {
+    const templateName = section.templateName ?? section.name ?? 'Unknown template';
+    const changeRequest = await createChangeRequest(
+      {
+        targetKind: 'override',
+        projectId: project.id,
+        scopeId: scope.id,
+        title: `Override ${templateName}: ${items.length} value${items.length === 1 ? '' : 's'} in ${project.name} / ${scope.siteName} / ${scope.environmentName}`,
+        reason: reason?.trim() || 'No description provided.',
+        action: 'update',
+        items: items.map((item) => ({
+          templateId: section.templateId ?? section.id,
+          configKey: item.configKey,
+          value: item.value,
+          deleted: false,
+        })),
+      },
+      token,
+    );
+    setNotification(`Override change request opened for "${templateName}".`);
+    setActivePage(PAGES.REQUESTS);
+    return changeRequest;
+  };
+
   const openRequests = (filter = 'all') => {
     setRequestsFilter(filter);
     setActivePage(PAGES.REQUESTS);
@@ -434,6 +458,7 @@ export default function PrototypeUI() {
                 onUpdateProjectTemplates={handleUpdateProjectTemplates}
                 onAddProjectScope={handleAddProjectScope}
                 onRemoveProjectScope={handleRemoveProjectScope}
+                onCreateOverrideRequest={handleCreateOverrideRequest}
                 sites={sites}
                 environments={environments}
                 projectsLoading={projectsLoading}
@@ -502,6 +527,7 @@ function PageRouter({
   onUpdateProjectTemplates,
   onAddProjectScope,
   onRemoveProjectScope,
+  onCreateOverrideRequest,
   sites,
   environments,
   projectsLoading,
@@ -535,6 +561,12 @@ function PageRouter({
           templates={templates}
           templateTypes={templateTypes}
           token={token}
+          onUpdateTemplate={onUpdateTemplate}
+          onDeleteTemplate={onDeleteTemplate}
+          onOpenImpact={onOpenImpact}
+          onProposeChange={onProposeChange}
+          onFetchTemplateImpact={fetchTemplateImpact}
+          canManageTemplate={canWrite}
         />
       );
     case PAGES.TEMPLATES:
@@ -579,6 +611,7 @@ function PageRouter({
           onUpdateProjectTemplates={onUpdateProjectTemplates}
           onAddProjectScope={onAddProjectScope}
           onRemoveProjectScope={onRemoveProjectScope}
+          onCreateOverrideRequest={onCreateOverrideRequest}
           sites={sites}
           environments={environments}
           templateTypes={templateTypes}

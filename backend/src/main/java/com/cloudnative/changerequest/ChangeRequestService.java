@@ -229,6 +229,7 @@ public class ChangeRequestService {
                     sessionId,
                     request.getProjectId(),
                     request.getScopeId(),
+                    item.templateId(),
                     item.configKey(),
                     item.value(),
                     item.deleted(),
@@ -284,7 +285,7 @@ public class ChangeRequestService {
             List<ChangeRequestDiffResponse> diffs = new ArrayList<>();
             for (ChangeRequestCreateRequest.OverrideItem item : overrideItems(request)) {
                 OverrideService.OverrideState before = overrideService.currentState(
-                        request.getProjectId(), request.getScopeId(), item.configKey());
+                        request.getProjectId(), request.getScopeId(), item.templateId(), item.configKey());
                 diffs.add(new ChangeRequestDiffResponse(
                         item.configKey(),
                         formatJson(before.value()),
@@ -350,6 +351,9 @@ public class ChangeRequestService {
             ObjectNode payload = objectMapper.createObjectNode();
             ArrayNode items = payload.putArray("items");
             for (ChangeRequestCreateRequest.OverrideItem item : request.items()) {
+                if (item.templateId() == null) {
+                    throw new ResponseStatusException(BAD_REQUEST, "Override item templateId is required");
+                }
                 if (item.configKey() == null || item.configKey().isBlank()) {
                     throw new ResponseStatusException(BAD_REQUEST, "Override item configKey is required");
                 }

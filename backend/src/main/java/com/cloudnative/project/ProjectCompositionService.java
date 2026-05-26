@@ -49,6 +49,7 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 public class ProjectCompositionService {
     private final ProjectRepository projectRepository;
     private final ConfigurationRepository configurationRepository;
+    private final ConfigurationOverrideRepository overrideRepository;
     private final TemplateTypeRepository templateTypeRepository;
     private final ProjectConfigurationSourceRepository sourceRepository;
     private final ScopeRepository scopeRepository;
@@ -60,6 +61,7 @@ public class ProjectCompositionService {
     public ProjectCompositionService(
             ProjectRepository projectRepository,
             ConfigurationRepository configurationRepository,
+            ConfigurationOverrideRepository overrideRepository,
             TemplateTypeRepository templateTypeRepository,
             ProjectConfigurationSourceRepository sourceRepository,
             ScopeRepository scopeRepository,
@@ -70,6 +72,7 @@ public class ProjectCompositionService {
     ) {
         this.projectRepository = projectRepository;
         this.configurationRepository = configurationRepository;
+        this.overrideRepository = overrideRepository;
         this.templateTypeRepository = templateTypeRepository;
         this.sourceRepository = sourceRepository;
         this.scopeRepository = scopeRepository;
@@ -104,9 +107,14 @@ public class ProjectCompositionService {
 
         Map<UUID, Configuration> templateById = configurationRepository.findAllById(templateIds).stream()
                 .collect(Collectors.toMap(Configuration::getId, Function.identity()));
+        List<ConfigurationOverride> activeOverrides =
+                overrideRepository.findByProjectIdAndScopeIdAndIsDeletedFalse(projectId, scopeId);
 
         List<ProjectConfigSectionResponse> sections = sources.stream()
-                .map(source -> toConfigSection(source, templateById.get(source.getTemplateConfigId())))
+                .map(source -> toConfigSection(
+                        source,
+                        templateById.get(source.getTemplateConfigId()),
+                        activeOverrides))
                 .filter(section -> section != null)
                 .toList();
 
@@ -136,12 +144,21 @@ public class ProjectCompositionService {
                        env.id AS environment_id,
                        env.env_code,
                        COALESCE(env.env_name, 'Default') AS environment_name,
-                       pcs.priority
+                       pcs.priority,
+                       COALESCE(override_counts.override_count, 0) AS override_count
                 FROM project_configuration_sources pcs
                 JOIN projects p ON p.id = pcs.project_id
                 JOIN scopes s ON s.id = pcs.scope_id
                 LEFT JOIN sites site ON site.id = s.site_id
                 LEFT JOIN environments env ON env.id = s.environment_id
+                LEFT JOIN (
+                    SELECT project_id, scope_id, template_config_id, COUNT(*) AS override_count
+                    FROM configuration_overrides
+                    WHERE is_deleted = false
+                    GROUP BY project_id, scope_id, template_config_id
+                ) override_counts ON override_counts.project_id = pcs.project_id
+                    AND override_counts.scope_id = pcs.scope_id
+                    AND override_counts.template_config_id = pcs.template_config_id
                 WHERE pcs.template_config_id = ?
                   AND pcs.enabled = true
                 ORDER BY p.project_name ASC,
@@ -166,7 +183,9 @@ public class ProjectCompositionService {
                         rs.getObject("environment_id", UUID.class),
                         rs.getString("env_code"),
                         rs.getString("environment_name"),
-                        rs.getInt("priority")
+                        rs.getInt("priority"),
+                        rs.getInt("override_count") > 0,
+                        rs.getInt("override_count")
                 ),
                 templateId
         );
@@ -418,10 +437,21 @@ public class ProjectCompositionService {
         );
     }
 
-    private ProjectConfigSectionResponse toConfigSection(ProjectConfigurationSource source, Configuration template) {
+    private ProjectConfigSectionResponse toConfigSection(
+            ProjectConfigurationSource source,
+            Configuration template,
+            List<ConfigurationOverride> activeOverrides
+    ) {
         if (template == null) {
             return null;
         }
+        List<String> keyPaths = keyPathExtractor.leafPaths(template.getParsedContent());
+        Set<String> keyPathSet = new HashSet<>(keyPaths);
+        List<com.cloudnative.project.dto.OverrideResponse> sectionOverrides = activeOverrides.stream()
+                .filter(override -> template.getId().equals(override.getTemplateConfigId()))
+                .filter(override -> keyPathSet.contains(override.getConfigKey()))
+                .map(com.cloudnative.project.dto.OverrideResponse::from)
+                .toList();
 
         return new ProjectConfigSectionResponse(
                 template.getId(),
@@ -431,8 +461,9 @@ public class ProjectCompositionService {
                 template.getStatus(),
                 template.getRawContent(),
                 template.getParsedContent(),
-                keyPathExtractor.leafPaths(template.getParsedContent()),
-                source.getPriority()
+                keyPaths,
+                source.getPriority(),
+                sectionOverrides
         );
     }
 }

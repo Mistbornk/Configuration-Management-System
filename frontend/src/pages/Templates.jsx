@@ -509,7 +509,7 @@ function TemplateTypeCard({ active, name, description, count, warningCount, onCl
   );
 }
 
-function TemplateDetailModal({
+export function TemplateDetailModal({
   template,
   projects = [],
   activeTab,
@@ -944,12 +944,19 @@ function FactoryImpactGroup({ factory, expanded, onToggle }) {
         <div className="px-4 pb-3">
           <div className="rounded-lg border border-slate-200 bg-white divide-y divide-slate-100 overflow-hidden">
             {factory.environments.map((environment) => (
-              <div key={environment.key} className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-3 px-4 py-3 items-center">
+              <div key={environment.key} className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto_auto] gap-3 px-4 py-3 items-center">
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Environment</p>
                   <p className="mt-1 text-sm font-semibold text-slate-800">{environment.environmentName}</p>
                 </div>
                 <Badge variant={badgeVariant(environment.environmentName)}>{environment.environmentCode ?? 'env'}</Badge>
+                {environment.overridden ? (
+                  <Badge variant="orange">
+                    {environment.overrideCount} override{environment.overrideCount === 1 ? '' : 's'}
+                  </Badge>
+                ) : (
+                  <Badge variant="neutral">no override</Badge>
+                )}
                 <Badge variant="neutral">priority {environment.priority ?? '—'}</Badge>
               </div>
             ))}
@@ -969,7 +976,7 @@ function TemplateMeta({ label, value }) {
   );
 }
 
-function TemplateChangeRequestModal({ draft, onClose, onSubmit }) {
+export function TemplateChangeRequestModal({ draft, onClose, onSubmit }) {
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
@@ -1188,6 +1195,8 @@ function buildTemplateImpact(projects, template) {
           environmentName: 'Default',
           environmentCode: 'default',
           priority: directSelection?.priority,
+          overridden: false,
+          overrideCount: 0,
         }],
       };
     })
@@ -1219,6 +1228,8 @@ function groupTemplateImpactRows(rows) {
       environmentCode: row.environmentCode,
       environmentName: row.environmentName ?? 'Default',
       priority: row.priority,
+      overridden: Boolean(row.overridden),
+      overrideCount: row.overrideCount ?? 0,
     });
   }
 
@@ -1603,7 +1614,7 @@ function MismatchList({ title, keys }) {
   );
 }
 
-function TemplateFormModal({ mode = 'create', initialTemplate = null, onClose, onSubmit, templateTypes, templates = [] }) {
+export function TemplateFormModal({ mode = 'create', initialTemplate = null, onClose, onSubmit, templateTypes, templates = [] }) {
   const isEdit = mode === 'edit';
   const initialTypeId = initialTemplate?.templateType?.id ?? templateTypes[0]?.id ?? '';
   const initialFormat = initialTemplate?.format ?? 'yaml';

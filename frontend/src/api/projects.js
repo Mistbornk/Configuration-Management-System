@@ -146,13 +146,33 @@ export function normalizeProjectScopeConfig(config) {
     scope: normalizeProjectScope(config.scope ?? {}),
     sections: (config.sections ?? []).map((section) => ({
       ...section,
-      keys: (section.keyPaths ?? []).map((key) => ({
-        key,
-        defaultValue: lookupValue(section.parsedContent, key),
-      })),
+      keys: buildSectionKeys(section),
       keysCount: section.keyPaths?.length ?? 0,
     })),
   };
+}
+
+function buildSectionKeys(section) {
+  const activeOverrides = new Map(
+    (section.overrides ?? [])
+      .filter((override) => !override.isDeleted)
+      .filter((override) => !override.templateId || override.templateId === section.templateId)
+      .map((override) => [override.configKey, override.value]),
+  );
+
+  return (section.keyPaths ?? []).map((key) => {
+    const hasOverride = activeOverrides.has(key);
+    const baseValue = lookupValue(section.parsedContent, key);
+    const effectiveValue = hasOverride ? formatConfigValue(activeOverrides.get(key)) : baseValue;
+    return {
+      key,
+      baseValue,
+      defaultValue: effectiveValue,
+      effectiveValue,
+      overrideValue: hasOverride ? effectiveValue : null,
+      overridden: hasOverride,
+    };
+  });
 }
 
 function uniqueValues(values) {
@@ -194,4 +214,10 @@ function lookupValue(root, path) {
     return JSON.stringify(current);
   }
   return String(current);
+}
+
+function formatConfigValue(value) {
+  if (value === undefined || value === null) return '-';
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
 }
