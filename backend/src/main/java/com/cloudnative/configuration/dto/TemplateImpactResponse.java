@@ -13,6 +13,8 @@ public record TemplateImpactResponse(
         UUID environmentId,
         String environmentCode,
         String environmentName,
-        Integer priority
+        Integer priority,
+        boolean overridden,
+        Integer overrideCount
 ) {
 }

@@ -18,6 +18,11 @@ import { fetchChangeRequests } from '../api/changeRequests.js';
 import { templateRows } from '../data/templates.js';
 import { badgeVariant } from '../lib/badgeVariant.js';
 import { formatConfigContent, formatParsedContent } from '../lib/formatConfigContent.js';
+import {
+  TemplateChangeRequestModal,
+  TemplateDetailModal,
+  TemplateFormModal,
+} from './Templates.jsx';
 
 const TYPE_FILTERS = ['All', 'Templates', 'Projects', 'Change Requests', 'Audit'];
 
@@ -33,11 +38,26 @@ export function Search({
   templates = templateRows,
   templateTypes = [],
   token,
+  onUpdateTemplate,
+  onDeleteTemplate,
+  onOpenImpact,
+  onProposeChange,
+  onFetchTemplateImpact,
+  canManageTemplate = true,
 }) {
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
   const [templateTypeFilter, setTemplateTypeFilter] = useState('all');
   const [selectedFile, setSelectedFile] = useState(null);
+  const [selectedTemplateId, setSelectedTemplateId] = useState(null);
+  const [templateActiveTab, setTemplateActiveTab] = useState('definition');
+  const [editingTemplate, setEditingTemplate] = useState(null);
+  const [templateActionError, setTemplateActionError] = useState(null);
+  const [deletingTemplateId, setDeletingTemplateId] = useState(null);
+  const [impactByTemplateId, setImpactByTemplateId] = useState({});
+  const [impactLoadingId, setImpactLoadingId] = useState(null);
+  const [impactErrorByTemplateId, setImpactErrorByTemplateId] = useState({});
+  const [changeRequestDraft, setChangeRequestDraft] = useState(null);
   const [diffSelections, setDiffSelections] = useState([]);
   const [changeRequests, setChangeRequests] = useState([]);
 
@@ -80,6 +100,95 @@ export function Search({
 
   const resultLabel = filteredRecords.length === 1 ? 'result' : 'results';
   const [leftConfig, rightConfig] = diffSelections;
+  const selectedTemplate = selectedTemplateId
+    ? templates.find((template) => String(template.id) === String(selectedTemplateId)) ?? null
+    : null;
+  const canEditTemplate = canManageTemplate && Boolean(onUpdateTemplate && onDeleteTemplate);
+
+  useEffect(() => {
+    if (!selectedTemplate?.id || templateActiveTab !== 'impact' || !onFetchTemplateImpact) return;
+    if (impactByTemplateId[selectedTemplate.id]) return;
+
+    let cancelled = false;
+    setImpactLoadingId(selectedTemplate.id);
+    setImpactErrorByTemplateId((current) => ({ ...current, [selectedTemplate.id]: null }));
+
+    onFetchTemplateImpact(selectedTemplate.id, token)
+      .then((impact) => {
+        if (cancelled) return;
+        setImpactByTemplateId((current) => ({ ...current, [selectedTemplate.id]: impact }));
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setImpactErrorByTemplateId((current) => ({
+          ...current,
+          [selectedTemplate.id]: error.message ?? 'Failed to load template impact.',
+        }));
+      })
+      .finally(() => {
+        if (!cancelled) setImpactLoadingId(null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [impactByTemplateId, onFetchTemplateImpact, selectedTemplate?.id, templateActiveTab, token]);
+
+  const openRecord = (record) => {
+    if (record?.type === 'Templates' && record.sourceId) {
+      setSelectedTemplateId(record.sourceId);
+      setTemplateActiveTab('definition');
+      setTemplateActionError(null);
+      return;
+    }
+    setSelectedFile(record);
+  };
+
+  const handleUpdateTemplate = async (templateUpdate) => {
+    setTemplateActionError(null);
+    setEditingTemplate(null);
+    setChangeRequestDraft({
+      action: 'update',
+      template: templates.find((template) => template.id === templateUpdate.id) ?? editingTemplate,
+      payload: templateUpdate,
+    });
+    return templateUpdate;
+  };
+
+  const handleDeleteTemplate = (template) => {
+    if (!onDeleteTemplate || deletingTemplateId) return;
+    setTemplateActionError(null);
+    setChangeRequestDraft({
+      action: 'delete',
+      template,
+      payload: null,
+    });
+  };
+
+  const submitChangeRequest = async ({ reason }) => {
+    if (!changeRequestDraft) return null;
+
+    const { action, template, payload } = changeRequestDraft;
+    setTemplateActionError(null);
+    if (action === 'delete') {
+      setDeletingTemplateId(template.id);
+    }
+    try {
+      const result = action === 'delete'
+        ? await onDeleteTemplate(template, reason)
+        : await onUpdateTemplate({ ...payload, reason });
+      setChangeRequestDraft(null);
+      setSelectedTemplateId(null);
+      return result;
+    } catch (requestError) {
+      setTemplateActionError(requestError.message);
+      throw requestError;
+    } finally {
+      if (action === 'delete') {
+        setDeletingTemplateId(null);
+      }
+    }
+  };
 
   const toggleDiffSelection = (record) => {
     if (record.type !== 'Templates' && record.type !== 'Projects') return;
@@ -201,7 +310,7 @@ export function Search({
       <ConfigDiffWorkbench
         left={leftConfig}
         right={rightConfig}
-        onViewFile={setSelectedFile}
+        onViewFile={openRecord}
         onClear={() => setDiffSelections([])}
         onRemove={(record) => {
           setDiffSelections((current) => current.filter((item) => item.id !== record.id));
@@ -215,7 +324,7 @@ export function Search({
             record={record}
             selected={selectedFile?.id === record.id}
             diffRole={getDiffRole(record, diffSelections)}
-            onViewFile={setSelectedFile}
+            onViewFile={openRecord}
             onToggleDiffSelection={toggleDiffSelection}
           />
         ))}
@@ -234,7 +343,54 @@ export function Search({
           <SelectedFileViewer
             record={selectedFile}
             onClose={() => setSelectedFile(null)}
-            onViewRecord={setSelectedFile}
+            onViewRecord={openRecord}
+          />
+        ) : null}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {selectedTemplate ? (
+          <TemplateDetailModal
+            template={selectedTemplate}
+            projects={projects}
+            activeTab={templateActiveTab}
+            onTabChange={setTemplateActiveTab}
+            onClose={() => setSelectedTemplateId(null)}
+            onEdit={() => setEditingTemplate(selectedTemplate)}
+            onDelete={() => handleDeleteTemplate(selectedTemplate)}
+            onOpenImpact={onOpenImpact}
+            onProposeChange={onProposeChange}
+            canManageTemplate={canEditTemplate}
+            actionError={templateActionError}
+            deleting={deletingTemplateId === selectedTemplate.id}
+            exactImpact={impactByTemplateId[selectedTemplate.id]}
+            impactLoading={impactLoadingId === selectedTemplate.id}
+            impactError={impactErrorByTemplateId[selectedTemplate.id]}
+          />
+        ) : null}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {editingTemplate && canEditTemplate ? (
+          <TemplateFormModal
+            mode="edit"
+            initialTemplate={editingTemplate}
+            onClose={() => {
+              setTemplateActionError(null);
+              setEditingTemplate(null);
+            }}
+            onSubmit={handleUpdateTemplate}
+            templateTypes={templateTypes}
+          />
+        ) : null}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {changeRequestDraft ? (
+          <TemplateChangeRequestModal
+            draft={changeRequestDraft}
+            onClose={() => setChangeRequestDraft(null)}
+            onSubmit={submitChangeRequest}
           />
         ) : null}
       </AnimatePresence>
@@ -256,6 +412,7 @@ function SearchResultCard({ record, selected, diffRole, onViewFile, onToggleDiff
   const Icon = meta.icon;
   const canOpen = record.type === 'Templates' || record.type === 'Projects';
   const canDiff = record.type === 'Templates' || record.type === 'Projects';
+  const openLabel = record.type === 'Templates' ? 'Open Template' : 'View';
 
   return (
     <Card
@@ -295,7 +452,7 @@ function SearchResultCard({ record, selected, diffRole, onViewFile, onToggleDiff
                 }`}
               >
                 <PanelRightOpen size={13} />
-                {selected ? 'Viewing' : 'View'}
+                {selected ? 'Viewing' : openLabel}
               </button>
               {canDiff ? (
                 <button

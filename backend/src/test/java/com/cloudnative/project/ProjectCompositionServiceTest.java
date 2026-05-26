@@ -52,6 +52,9 @@ class ProjectCompositionServiceTest {
     private ConfigurationRepository configurationRepository;
 
     @Mock
+    private ConfigurationOverrideRepository overrideRepository;
+
+    @Mock
     private TemplateTypeRepository templateTypeRepository;
 
     @Mock
@@ -124,10 +127,53 @@ class ProjectCompositionServiceTest {
                 .hasMessageContaining("only one template per template type");
     }
 
+    @Test
+    void scopeConfigIncludesApprovedOverridesForMatchingTemplateKeys() {
+        ObjectMapper objectMapper = new ObjectMapper();
+        Project project = project("core-api", "Core API");
+        Scope scope = scope(PROJECT_ID);
+        Configuration dbTemplate = new Configuration(
+                "db-prod.yaml",
+                ConfigurationFormat.yaml,
+                "db:\n  timeout: 30",
+                objectMapper.createObjectNode().set("db", objectMapper.createObjectNode().put("timeout", 30)),
+                ConfigurationKind.template,
+                templateType(DB_TYPE_ID, "db", "DB"),
+                ConfigurationStatus.draft,
+                null
+        );
+        ReflectionTestUtils.setField(dbTemplate, "id", DB_TEMPLATE_ID);
+        ConfigurationOverride override = new ConfigurationOverride(
+                PROJECT_ID,
+                SCOPE_ID,
+                DB_TEMPLATE_ID,
+                "db.timeout",
+                objectMapper.getNodeFactory().numberNode(45),
+                UUID.randomUUID()
+        );
+
+        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
+        when(scopeRepository.findByIdAndProjectIdWithSiteAndEnvironment(SCOPE_ID, PROJECT_ID))
+                .thenReturn(Optional.of(scope));
+        when(sourceRepository.findByScopeIdAndEnabledTrueOrderByPriorityAsc(SCOPE_ID))
+                .thenReturn(List.of(new ProjectConfigurationSource(PROJECT_ID, SCOPE_ID, DB_TEMPLATE_ID, 100)));
+        when(configurationRepository.findAllById(List.of(DB_TEMPLATE_ID))).thenReturn(List.of(dbTemplate));
+        when(overrideRepository.findByProjectIdAndScopeIdAndIsDeletedFalse(PROJECT_ID, SCOPE_ID))
+                .thenReturn(List.of(override));
+
+        var response = service().findScopeConfig(PROJECT_ID, SCOPE_ID);
+
+        assertThat(response.sections()).hasSize(1);
+        assertThat(response.sections().get(0).overrides()).hasSize(1);
+        assertThat(response.sections().get(0).overrides().get(0).configKey()).isEqualTo("db.timeout");
+        assertThat(response.sections().get(0).overrides().get(0).value().asInt()).isEqualTo(45);
+    }
+
     private ProjectCompositionService service() {
         return new ProjectCompositionService(
                 projectRepository,
                 configurationRepository,
+                overrideRepository,
                 templateTypeRepository,
                 sourceRepository,
                 scopeRepository,

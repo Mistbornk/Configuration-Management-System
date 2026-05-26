@@ -101,6 +101,7 @@ public class VersionHistoryService {
             UUID sessionId,
             UUID projectId,
             UUID scopeId,
+            UUID templateId,
             String configKey,
             JsonNode beforeValue,
             JsonNode afterValue,
@@ -108,7 +109,7 @@ public class VersionHistoryService {
             boolean afterDeleted
     ) {
         return overrideHistoryRepository.save(new ConfigurationOverrideHistory(
-                sessionId, projectId, scopeId, configKey,
+                sessionId, projectId, scopeId, templateId, configKey,
                 beforeValue, afterValue, beforeDeleted, afterDeleted
         ));
     }
@@ -277,7 +278,7 @@ public class VersionHistoryService {
 
         for (ConfigurationOverrideHistory row : history) {
             OverrideState current = readCurrentOverride(
-                    row.getProjectId(), row.getScopeId(), row.getConfigKey());
+                    row.getProjectId(), row.getScopeId(), row.getTemplateConfigId(), row.getConfigKey());
 
             JsonNode targetValue = target == RestoreTarget.before ? row.getBeforeValue() : row.getAfterValue();
             boolean targetDeleted = target == RestoreTarget.before ? row.isBeforeDeleted() : row.isAfterDeleted();
@@ -299,12 +300,13 @@ public class VersionHistoryService {
         for (OverrideRestoreChange change : changes) {
             ConfigurationOverrideHistory row = change.row();
             applyOverride(
-                    row.getProjectId(), row.getScopeId(), row.getConfigKey(),
+                    row.getProjectId(), row.getScopeId(), row.getTemplateConfigId(), row.getConfigKey(),
                     change.targetValue(), change.targetDeleted(), actorId);
             overrideHistoryRepository.save(new ConfigurationOverrideHistory(
                     restoreSession.getId(),
                     row.getProjectId(),
                     row.getScopeId(),
+                    row.getTemplateConfigId(),
                     row.getConfigKey(),
                     change.current().value(),
                     change.targetValue(),
@@ -372,8 +374,12 @@ public class VersionHistoryService {
         List<SessionChangeResponse> changes = new ArrayList<>();
         for (ConfigurationOverrideHistory row : history) {
             List<ConfigurationOverrideHistory> newer = overrideHistoryRepository
-                    .findByProjectIdAndScopeIdAndConfigKeyAndCreatedAtGreaterThanOrderByCreatedAtAsc(
-                            row.getProjectId(), row.getScopeId(), row.getConfigKey(), row.getCreatedAt());
+                    .findByProjectIdAndScopeIdAndTemplateConfigIdAndConfigKeyAndCreatedAtGreaterThanOrderByCreatedAtAsc(
+                            row.getProjectId(),
+                            row.getScopeId(),
+                            row.getTemplateConfigId(),
+                            row.getConfigKey(),
+                            row.getCreatedAt());
             boolean stillApplied = newer.isEmpty();
             UUID supersededBy = stillApplied ? null : newer.get(0).getSessionId();
             if (!stillApplied) {
@@ -605,22 +611,23 @@ public class VersionHistoryService {
         }
     }
 
-    private OverrideState readCurrentOverride(UUID projectId, UUID scopeId, String configKey) {
+    private OverrideState readCurrentOverride(UUID projectId, UUID scopeId, UUID templateId, String configKey) {
         List<OverrideState> rows = jdbcTemplate.query(
                 "SELECT value, is_deleted FROM configuration_overrides "
-                        + "WHERE project_id = ? AND scope_id = ? AND config_key = ?",
+                        + "WHERE project_id = ? AND scope_id = ? AND template_config_id = ? AND config_key = ?",
                 (rs, rowNum) -> {
                     String json = rs.getString("value");
                     JsonNode value = json == null ? null : parseJson(json);
                     return new OverrideState(value, rs.getBoolean("is_deleted"), true);
                 },
-                projectId, scopeId, configKey);
+                projectId, scopeId, templateId, configKey);
         return rows.isEmpty() ? new OverrideState(null, false, false) : rows.get(0);
     }
 
     private void applyOverride(
             UUID projectId,
             UUID scopeId,
+            UUID templateId,
             String configKey,
             JsonNode value,
             boolean deleted,
@@ -629,19 +636,20 @@ public class VersionHistoryService {
         if (value == null && !deleted) {
             jdbcTemplate.update(
                     "DELETE FROM configuration_overrides "
-                            + "WHERE project_id = ? AND scope_id = ? AND config_key = ?",
-                    projectId, scopeId, configKey);
+                            + "WHERE project_id = ? AND scope_id = ? AND template_config_id = ? AND config_key = ?",
+                    projectId, scopeId, templateId, configKey);
             return;
         }
 
         jdbcTemplate.update(
                 "INSERT INTO configuration_overrides "
-                        + "(project_id, scope_id, config_key, value, is_deleted, created_by) "
-                        + "VALUES (?, ?, ?, ?::jsonb, ?, ?) "
-                        + "ON CONFLICT (project_id, scope_id, config_key) "
+                        + "(project_id, scope_id, template_config_id, config_key, value, is_deleted, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?::jsonb, ?, ?) "
+                        + "ON CONFLICT (project_id, scope_id, template_config_id, config_key) "
                         + "DO UPDATE SET value = EXCLUDED.value, is_deleted = EXCLUDED.is_deleted",
                 projectId,
                 scopeId,
+                templateId,
                 configKey,
                 value == null ? null : value.toString(),
                 deleted,

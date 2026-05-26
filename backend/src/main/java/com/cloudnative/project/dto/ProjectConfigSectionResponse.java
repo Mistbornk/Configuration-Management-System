@@ -17,6 +17,7 @@ public record ProjectConfigSectionResponse(
         String rawContent,
         JsonNode parsedContent,
         List<String> keyPaths,
-        Integer priority
+        Integer priority,
+        List<OverrideResponse> overrides
 ) {
 }

@@ -212,6 +212,7 @@ class VersionHistoryServiceTest {
         UUID actorId = UUID.randomUUID();
         UUID projectId = UUID.randomUUID();
         UUID scopeId = UUID.randomUUID();
+        UUID templateId = UUID.randomUUID();
 
         JsonNode beforeValue = objectMapper.readTree("1");
         JsonNode afterValue = objectMapper.readTree("2");
@@ -219,6 +220,7 @@ class VersionHistoryServiceTest {
                 originalSessionId,
                 projectId,
                 scopeId,
+                templateId,
                 "service.replicas",
                 beforeValue,
                 afterValue,
@@ -238,9 +240,9 @@ class VersionHistoryServiceTest {
         when(configurationSnapshotRepository.findFirstBySessionId(originalSessionId))
                 .thenReturn(Optional.empty());
         when(overrideHistoryRepository.findBySessionId(originalSessionId)).thenReturn(List.of(history));
-        when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(), any(), any()))
+        when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(), any(), any(), any()))
                 .thenReturn(List.of());
-        when(jdbcTemplate.update(anyString(), any(), any(), any(), any(), any(), any()))
+        when(jdbcTemplate.update(anyString(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(1);
         when(changeSessionRepository.save(any(ChangeSession.class))).thenAnswer(invocation -> {
             ChangeSession saved = invocation.getArgument(0);
@@ -261,6 +263,7 @@ class VersionHistoryServiceTest {
         assertThat(restoreHistory.getSessionId()).isEqualTo(restoreSessionId);
         assertThat(restoreHistory.getProjectId()).isEqualTo(projectId);
         assertThat(restoreHistory.getScopeId()).isEqualTo(scopeId);
+        assertThat(restoreHistory.getTemplateConfigId()).isEqualTo(templateId);
         assertThat(restoreHistory.getConfigKey()).isEqualTo("service.replicas");
         assertThat(restoreHistory.getBeforeValue()).isNull();
         assertThat(restoreHistory.getAfterValue()).isEqualTo(afterValue);
