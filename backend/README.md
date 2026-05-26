@@ -88,6 +88,7 @@ docker start cloud-native-postgres
 DATABASE_URL=jdbc:postgresql://localhost:5432/cloud_native_db
 DATABASE_USERNAME=cloudnative
 DATABASE_PASSWORD=cloudnative
+QUICK_ADMIN_PASSWORD=optional local quick-login password
 ```
 
 backend 會讀這些設定：
@@ -231,9 +232,26 @@ cd backend
 mvn verify -Dexcluded.test.tags=
 ```
 
-這會把 `integration` tag 也一起跑進來。
+這會把 `integration` tag 也一起跑進來。這條路徑會啟動一個臨時 PostgreSQL container，套用 Flyway migrations，然後用 JPA 實際寫入與讀回 configuration/template 資料。成功時你會看到類似：
 
-如果這一步失敗，而且錯誤和 Docker / Testcontainers 有關，代表問題通常不在 production code，而是在本機 Docker 環境或 Docker API 相容性。
+```text
+Tests run: 92, Failures: 0, Errors: 0, Skipped: 0
+BUILD SUCCESS
+```
+
+Integration test 的個別結果會輸出到：
+
+```text
+target/surefire-reports/
+```
+
+JaCoCo coverage report 仍會由同一次 `mvn verify` 產生在：
+
+```text
+target/site/jacoco/index.html
+```
+
+如果這一步失敗，而且錯誤和 Docker / Testcontainers 有關，代表問題通常不在 production code，而是在本機 Docker 環境或 Docker API 相容性。專案目前固定 `testcontainers.version` 為 `1.21.4`，用來支援較新的 Docker Engine，例如 Docker 29。
 
 ### 什麼時候看 coverage report 比較有意義
 

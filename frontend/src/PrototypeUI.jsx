@@ -39,7 +39,7 @@ import {
   Versions,
 } from './pages/index.js';
 
-function buildNavigationAccess(roles) {
+export function buildNavigationAccess(roles) {
   const roleSet = new Set((roles ?? []).map((role) => role.role));
   const isAdmin = roleSet.has('admin');
   const canWrite = roleSet.has('writer') || isAdmin;

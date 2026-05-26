@@ -170,10 +170,12 @@ export function Versions({ onNavigate, token, setNotification, canRestore = fals
   );
 
   const openDetails = useCallback((id) => {
-    setSelectedId(id);
-    setSelectedDetail(null);
+    if (id !== selectedId) {
+      setSelectedDetail(null);
+      setSelectedId(id);
+    }
     setDetailsOpen(true);
-  }, []);
+  }, [selectedId]);
 
   if (loading) {
     return (
@@ -317,11 +319,10 @@ function FilterRow({ query, setQuery, typeFilter, setTypeFilter, resultCount }) 
             <button
               key={f.id}
               onClick={() => setTypeFilter(f.id)}
-              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
-                typeFilter === f.id
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-500 hover:text-slate-700'
-              }`}
+              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${typeFilter === f.id
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-500 hover:text-slate-700'
+                }`}
             >
               {f.label}
             </button>
@@ -386,8 +387,8 @@ function TimelineRow({ session, selected, onSelect, showDateHeader }) {
     scopeLabels.length === 0
       ? 'no scopes'
       : scopeLabels.length === 1
-      ? scopeLabels[0]
-      : `${scopeLabels.length} different scopes`;
+        ? scopeLabels[0]
+        : `${scopeLabels.length} different scopes`;
 
   return (
     <>
@@ -400,20 +401,20 @@ function TimelineRow({ session, selected, onSelect, showDateHeader }) {
       ) : null}
       <button
         onClick={onSelect}
-        className={`w-full text-left flex gap-3 px-2 py-2.5 rounded-lg transition-colors ${
-          selected ? 'bg-indigo-50 ring-1 ring-indigo-200' : 'hover:bg-slate-50'
-        }`}
+        className={`w-full text-left flex gap-3 px-2 py-2.5 rounded-lg border transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500/20 ${selected
+          ? 'bg-indigo-50 border-indigo-200 shadow-sm ring-1 ring-indigo-100'
+          : 'border-transparent hover:border-indigo-200 hover:bg-indigo-50/40 hover:shadow-sm'
+          }`}
       >
         <div className="relative shrink-0">
           <div
-            className={`w-7 h-7 rounded-full flex items-center justify-center border-2 bg-white ${
-              {
-                indigo: 'border-indigo-300 text-indigo-600',
-                rose: 'border-rose-300 text-rose-600',
-                amber: 'border-amber-300 text-amber-600',
-                emerald: 'border-emerald-300 text-emerald-600',
-              }[meta.tone]
-            }`}
+            className={`w-7 h-7 rounded-full flex items-center justify-center border-2 bg-white ${{
+              indigo: 'border-indigo-300 text-indigo-600',
+              rose: 'border-rose-300 text-rose-600',
+              amber: 'border-amber-300 text-amber-600',
+              emerald: 'border-emerald-300 text-emerald-600',
+            }[meta.tone]
+              }`}
           >
             <Icon size={13} />
           </div>
@@ -500,10 +501,14 @@ function Inspector({ session, detailLoading, onNavigate, onClose, onRestore, res
           <Section
             label={`Changes (${session.changes.length})`}
           >
-            <div className="space-y-2">
-              {session.changes.map((c, i) => (
-                <ChangeDiffCard key={`${c.key}-${i}`} change={c} />
-              ))}
+            <div className="relative">
+              <div className="pointer-events-none absolute inset-y-0 left-1/2 z-10 w-0.5 -translate-x-1/2 bg-slate-200" />
+              <div className="space-y-2">
+                <ChangeVersionHeader session={session} />
+                {session.changes.map((c, i) => (
+                  <ChangeDiffCard key={`${c.key}-${i}`} change={c} />
+                ))}
+              </div>
             </div>
           </Section>
 
@@ -525,6 +530,29 @@ function Inspector({ session, detailLoading, onNavigate, onClose, onRestore, res
   );
 }
 
+function ChangeVersionHeader({ session }) {
+  if (!session.versionFrom && !session.versionTo) {
+    return null;
+  }
+
+  return (
+    <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-slate-200 bg-white text-xs">
+      <div className="px-3 py-2 flex items-center justify-between bg-rose-50/40 text-rose-900">
+        <span className="font-bold uppercase tracking-widest opacity-70">Before</span>
+        <span className="font-mono text-sm">
+          {session.versionFrom ? `v${session.versionFrom}` : '-'}
+        </span>
+      </div>
+      <div className="px-3 py-2 flex items-center justify-between bg-emerald-50/40 text-emerald-900 border-l border-slate-100">
+        <span className="font-bold uppercase tracking-widest opacity-70">After</span>
+        <span className="font-mono text-sm">
+          {session.versionTo ? `v${session.versionTo}` : '-'}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function StorySection({ session, meta }) {
   const Icon = meta.icon;
   const scopes = new Set(
@@ -537,14 +565,13 @@ function StorySection({ session, meta }) {
   return (
     <div className="flex items-start gap-3 pb-4 border-b border-slate-100">
       <div
-        className={`p-2 rounded-lg shrink-0 ${
-          {
-            indigo: 'bg-indigo-600 text-white',
-            rose: 'bg-rose-600 text-white',
-            amber: 'bg-amber-600 text-white',
-            emerald: 'bg-emerald-600 text-white',
-          }[meta.tone]
-        }`}
+        className={`p-2 rounded-lg shrink-0 ${{
+          indigo: 'bg-indigo-600 text-white',
+          rose: 'bg-rose-600 text-white',
+          amber: 'bg-amber-600 text-white',
+          emerald: 'bg-emerald-600 text-white',
+        }[meta.tone]
+          }`}
       >
         <Icon size={16} />
       </div>
@@ -637,8 +664,8 @@ function LiveStatusBlock({ session }) {
     const why = session.supersededBy
       ? `Overwritten by ${session.supersededBy}`
       : session.revertedBySessionId
-      ? `Rolled back by ${session.revertedBySessionId}`
-      : 'Overwritten since';
+        ? `Rolled back by ${session.revertedBySessionId}`
+        : 'Overwritten since';
     return <StatusCard tone="slate" icon={AlertTriangle} text={`Not live — ${why}`} />;
   }
   return (
@@ -673,8 +700,8 @@ function ActionsBlock({ session, onNavigate, onRestore, restorePending, canResto
   const beforeLabel = isDeletedTemplate
     ? 'Restore Template'
     : isTemplate && session.versionFrom
-    ? `Restore v${session.versionFrom}`
-    : 'Restore Before';
+      ? `Restore v${session.versionFrom}`
+      : 'Restore Before';
   const afterLabel = isTemplate && session.versionTo
     ? `Restore v${session.versionTo}`
     : 'Restore After';
@@ -683,11 +710,11 @@ function ActionsBlock({ session, onNavigate, onRestore, restorePending, canResto
     ? restorePending
       ? 'Restore in progress'
       : !canRestore
-      ? 'Writer or admin role is required'
-      : 'Not deployed yet'
+        ? 'Writer or admin role is required'
+        : 'Not deployed yet'
     : staleWarn
-    ? 'Restores historical values'
-    : '';
+      ? 'Restores historical values'
+      : '';
 
   return (
     <div className="pt-1 space-y-2">
@@ -696,11 +723,10 @@ function ActionsBlock({ session, onNavigate, onRestore, restorePending, canResto
           disabled={cannotRestore}
           title={restoreTip || (isDeletedTemplate ? 'Restore this template from deleted state' : 'Restore values from before this change')}
           onClick={() => onRestore?.(session.id, 'before')}
-          className={`py-2 rounded-md text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
-            staleWarn && !cannotRestore
-              ? 'bg-amber-600 text-white hover:bg-amber-700'
-              : 'bg-indigo-600 text-white hover:bg-indigo-700'
-          } disabled:opacity-40 disabled:cursor-not-allowed`}
+          className={`py-2 rounded-md text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${staleWarn && !cannotRestore
+            ? 'bg-amber-600 text-white hover:bg-amber-700'
+            : 'bg-indigo-600 text-white hover:bg-indigo-700'
+            } disabled:opacity-40 disabled:cursor-not-allowed`}
         >
           <Undo2 size={12} /> {restorePending === 'before' ? 'Restoring...' : beforeLabel}
         </button>
@@ -761,17 +787,13 @@ function ChangeDiffCard({ change }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 divide-x divide-slate-100">
+      <div className="grid grid-cols-2">
         <DiffCell
-          label="Before"
           value={change.before}
-          version={change.versionFrom}
           tone="rose"
         />
         <DiffCell
-          label="After"
           value={change.after}
-          version={change.versionTo}
           tone="emerald"
         />
       </div>
@@ -792,22 +814,14 @@ function ChangeDiffCard({ change }) {
   );
 }
 
-function DiffCell({ label, value, version, tone }) {
+function DiffCell({ value, tone }) {
   const toneClass = {
     rose: 'bg-rose-50/40 text-rose-900',
     emerald: 'bg-emerald-50/40 text-emerald-900',
   }[tone];
   return (
     <div className={`px-3 py-2.5 ${toneClass}`}>
-      <div className="flex items-center justify-between">
-        <p className="text-[10px] font-bold uppercase tracking-widest opacity-70">{label}</p>
-        {version ? (
-          <span className="text-[10px] font-mono opacity-60">{version}</span>
-        ) : (
-          <span className="text-[10px] opacity-50">—</span>
-        )}
-      </div>
-      <p className="font-mono text-xs mt-1 break-all">{value || '—'}</p>
+      <p className="font-mono text-xs break-all">{value || '—'}</p>
     </div>
   );
 }

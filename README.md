@@ -48,6 +48,7 @@ The backend defaults to:
 DATABASE_URL=jdbc:postgresql://localhost:5432/cloud_native_db
 DATABASE_USERNAME=cloudnative
 DATABASE_PASSWORD=cloudnative
+QUICK_ADMIN_PASSWORD=optional local quick-login password
 ```
 
 ### 2. Start Backend
