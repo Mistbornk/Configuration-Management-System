@@ -89,6 +89,33 @@ GET /api/health
 Use it for platform health probes, uptime monitoring, and load balancer target
 checks.
 
+## Production-Like Compose Stack
+
+For a runnable local deployment that mirrors the target topology, use:
+
+```text
+deploy/production-like/
+```
+
+It runs:
+
+- Nginx reverse proxy on `http://127.0.0.1:8090`
+- frontend static container
+- scalable backend API replicas
+- PostgreSQL
+- health checks for each service
+
+Start it with:
+
+```bash
+docker compose -f deploy/production-like/compose.yml up --build --scale backend=2
+```
+
+This stack is the recommended deployment rehearsal for demos and architecture
+validation. It is closer to production than the regular local dev setup because
+the browser talks to one public entrypoint and `/api/*` is routed through the
+reverse proxy.
+
 ## Local Load Balancing Demo
 
 The demo environment is under:
@@ -219,4 +246,3 @@ Before treating a deployment as production-like, verify:
 - logs are available for frontend, backend, and reverse proxy
 - backend restart does not log users out unexpectedly beyond JWT expiration
 - export preview/download masks secrets
-

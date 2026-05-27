@@ -167,6 +167,7 @@ backend replicas to sit behind a load balancer without sticky sessions.
 Deployment references live in [deploy/README.md](deploy/README.md):
 
 - `deploy/nginx.production.conf`: production-oriented reverse proxy template
+- `deploy/production-like/`: runnable Docker Compose stack with frontend, backend replicas, reverse proxy, and PostgreSQL
 - `deploy/demo/`: local Docker Compose demo with Nginx and scaled backend replicas
 
 The backend health endpoint for load balancers and uptime checks is:

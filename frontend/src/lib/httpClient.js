@@ -1,4 +1,5 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:8080';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim()
+  ?? (import.meta.env.DEV ? 'http://localhost:8080' : '');
 const AUTH_SESSION_STORAGE_KEY = 'cloud_native_auth_session_v1';
 
 export class HttpError extends Error {
