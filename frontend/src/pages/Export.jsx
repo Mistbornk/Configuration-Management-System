@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Download, Eye, RefreshCw } from 'lucide-react';
-import { fetchProjectScopeConfig, fetchProjects } from '../api/projects.js';
+import { downloadExport, previewExport } from '../api/exports.js';
+import { fetchProjects } from '../api/projects.js';
 import { Card, SectionHeader } from '../components/ui/index.js';
 import scrollbar from '../styles/scrollbar.module.css';
 
@@ -11,9 +12,10 @@ export function Export({ token, projects: providedProjects = [] }) {
   const [projects, setProjects] = useState(providedProjects);
   const [selectedProjectId, setSelectedProjectId] = useState(providedProjects[0]?.id ?? '');
   const [selectedScopeId, setSelectedScopeId] = useState(providedProjects[0]?.scopes?.[0]?.id ?? '');
-  const [scopeConfig, setScopeConfig] = useState(null);
+  const [exportPreview, setExportPreview] = useState(null);
   const [loadingProjects, setLoadingProjects] = useState(false);
   const [loadingPreview, setLoadingPreview] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
@@ -79,7 +81,7 @@ export function Export({ token, projects: providedProjects = [] }) {
 
   useEffect(() => {
     if (!selectedProject?.id || !selectedScope?.id) {
-      setScopeConfig(null);
+      setExportPreview(null);
       return;
     }
 
@@ -87,13 +89,13 @@ export function Export({ token, projects: providedProjects = [] }) {
     setLoadingPreview(true);
     setError('');
 
-    fetchProjectScopeConfig(selectedProject.id, selectedScope.id, token)
-      .then((config) => {
-        if (!isCancelled) setScopeConfig(config);
+    previewExport({ projectId: selectedProject.id, scopeId: selectedScope.id, format }, token)
+      .then((preview) => {
+        if (!isCancelled) setExportPreview(preview);
       })
       .catch((err) => {
         if (!isCancelled) {
-          setScopeConfig(null);
+          setExportPreview(null);
           setError(err.message || 'Failed to load export preview.');
         }
       })
@@ -104,36 +106,37 @@ export function Export({ token, projects: providedProjects = [] }) {
     return () => {
       isCancelled = true;
     };
-  }, [selectedProject?.id, selectedScope?.id, token, previewRefreshKey]);
+  }, [selectedProject?.id, selectedScope?.id, token, format, previewRefreshKey]);
 
-  const exportData = useMemo(() => buildExportData(scopeConfig), [scopeConfig]);
-  const exportText = useMemo(
-    () => serializeExport(exportData, format, scopeConfig),
-    [exportData, format, scopeConfig],
-  );
+  const exportText = exportPreview?.content ?? '';
   const metadataRows = useMemo(
-    () => buildMetadataRows(scopeConfig, exportData),
-    [scopeConfig, exportData],
+    () => buildMetadataRows(exportPreview),
+    [exportPreview],
   );
 
-  const handleDownload = () => {
-    if (!exportText) return;
+  const handleDownload = async () => {
+    if (!selectedProject?.id || !selectedScope?.id) return;
 
-    const extension = extensionForFormat(format);
-    const filename = [
-      scopeConfig?.projectCode ?? 'configuration',
-      scopeConfig?.scope?.siteCode ?? 'global',
-      scopeConfig?.scope?.environmentCode ?? 'default',
-    ].join('-');
-    const blob = new Blob([exportText], { type: mimeTypeForFormat(format) });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${filename}.${extension}`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    setDownloading(true);
+    setError('');
+    try {
+      const { blob, filename } = await downloadExport(
+        { projectId: selectedProject.id, scopeId: selectedScope.id, format },
+        token,
+      );
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename ?? exportPreview?.filename ?? 'configuration-export.txt';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.message || 'Failed to download export.');
+    } finally {
+      setDownloading(false);
+    }
   };
 
   const handleCopy = async () => {
@@ -170,6 +173,7 @@ export function Export({ token, projects: providedProjects = [] }) {
               onPreview={() => setPreviewRefreshKey((current) => current + 1)}
               onDownload={handleDownload}
               onCopy={handleCopy}
+              downloading={downloading}
             />
             {error ? <p className="text-sm text-rose-600">{error}</p> : null}
           </Card>
@@ -279,7 +283,7 @@ function ExportFormatPicker({ format, onChange }) {
   );
 }
 
-function ExportActions({ previewDisabled, actionDisabled, copied, onPreview, onDownload, onCopy }) {
+function ExportActions({ previewDisabled, actionDisabled, copied, downloading, onPreview, onDownload, onCopy }) {
   return (
     <div className="pt-2 flex gap-2">
       <button
@@ -293,10 +297,11 @@ function ExportActions({ previewDisabled, actionDisabled, copied, onPreview, onD
       <button
         type="button"
         onClick={onDownload}
-        disabled={actionDisabled}
+        disabled={actionDisabled || downloading}
         className="flex-1 py-3 bg-indigo-600 text-white rounded-lg text-sm font-bold hover:bg-indigo-700 disabled:opacity-50 shadow-md flex items-center justify-center gap-2"
       >
-        <Download size={18} /> Export / Download
+        {downloading ? <RefreshCw size={18} className="animate-spin" /> : <Download size={18} />}
+        Export / Download
       </button>
       <button
         type="button"
@@ -336,272 +341,18 @@ function ExportPreview({ format, loading, text }) {
   );
 }
 
-function buildMetadataRows(scopeConfig, exportData) {
-  const keyCount = countLeafValues(exportData);
-  const overrideCount = (scopeConfig?.sections ?? []).reduce(
-    (sum, section) => sum + (section.overrides ?? []).filter((override) => !override.isDeleted).length,
-    0,
-  );
-
+function buildMetadataRows(exportPreview) {
   return [
-    ['Project', scopeConfig?.projectName ?? '-'],
-    ['Site', scopeConfig?.scope?.siteName ?? '-'],
-    ['Environment', scopeConfig?.scope?.environmentName ?? '-'],
+    ['Project', exportPreview?.projectName ?? '-'],
+    ['Site', exportPreview?.scope?.siteName ?? '-'],
+    ['Environment', exportPreview?.scope?.environmentName ?? '-'],
     ['Version', 'Latest effective'],
-    ['Generated Time', new Date().toLocaleString()],
-    ['Source Summary', `${keyCount} keys / ${overrideCount} overrides / secrets masked`],
+    ['Generated Time', exportPreview?.generatedAt ? new Date(exportPreview.generatedAt).toLocaleString() : '-'],
+    [
+      'Source Summary',
+      exportPreview
+        ? `${exportPreview.keyCount} keys / ${exportPreview.overrideCount} overrides / secrets masked`
+        : '-',
+    ],
   ];
-}
-
-function buildExportData(scopeConfig) {
-  if (!scopeConfig) return null;
-
-  return (scopeConfig.sections ?? []).reduce((acc, section) => {
-    const sectionKey = section.templateType?.code ?? section.templateName;
-    acc[sectionKey] = applyOverrides(section.parsedContent ?? {}, section.overrides ?? [], section.templateId);
-    return acc;
-  }, {});
-}
-
-function applyOverrides(content, overrides, templateId) {
-  const next = cloneValue(content);
-
-  overrides
-    .filter((override) => !override.isDeleted)
-    .filter((override) => !override.templateId || override.templateId === templateId)
-    .forEach((override) => {
-      setPathValue(next, override.configKey, override.value);
-    });
-
-  return maskSensitiveValues(next);
-}
-
-function cloneValue(value) {
-  if (value === undefined || value === null) return {};
-  return JSON.parse(JSON.stringify(value));
-}
-
-function setPathValue(root, path, value) {
-  const segments = parsePath(path);
-  if (segments.length === 0) return;
-
-  let current = root;
-  segments.slice(0, -1).forEach((segment, index) => {
-    const nextSegment = segments[index + 1];
-    if (current[segment] === undefined || current[segment] === null) {
-      current[segment] = typeof nextSegment === 'number' ? [] : {};
-    }
-    current = current[segment];
-  });
-  current[segments.at(-1)] = value;
-}
-
-function parsePath(path) {
-  return String(path ?? '')
-    .replaceAll('[', '.[')
-    .split('.')
-    .filter(Boolean)
-    .map((segment) => (segment.startsWith('[') ? Number(segment.slice(1, -1)) : segment));
-}
-
-function maskSensitiveValues(value, key = '') {
-  if (Array.isArray(value)) {
-    return value.map((item) => maskSensitiveValues(item));
-  }
-
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value).map(([childKey, childValue]) => [childKey, maskSensitiveValues(childValue, childKey)]),
-    );
-  }
-
-  return isSensitiveKey(key) ? '********************' : value;
-}
-
-function isSensitiveKey(key) {
-  return /(secret|password|token|api[-_]?key|private[-_]?key|credential)/i.test(key);
-}
-
-function serializeExport(data, format, scopeConfig) {
-  if (!data) return '';
-
-  if (format === 'JSON') {
-    return `${JSON.stringify(data, null, 2)}\n`;
-  }
-
-  const header = [
-    '# Multi-Project Configuration Export',
-    '# Generated from resolved effective configuration',
-    `# Project: ${scopeConfig.projectName} | Site: ${scopeConfig.scope.siteName} | Env: ${scopeConfig.scope.environmentName}`,
-  ];
-
-  if (format === 'YAML') {
-    return `${header.join('\n')}\n\n${toYaml(data)}`;
-  }
-
-  if (format === 'Properties') {
-    return `${header.join('\n')}\n\n${flattenEntries(data)
-      .map(([key, value]) => `${key}=${formatScalar(value)}`)
-      .join('\n')}\n`;
-  }
-
-  if (format === 'Env') {
-    return `${header.join('\n')}\n\n${flattenEntries(data)
-      .map(([key, value]) => `${toEnvKey(key)}=${formatEnvValue(value)}`)
-      .join('\n')}\n`;
-  }
-
-  if (format === 'TOML') {
-    return `${header.join('\n')}\n\n${toToml(data)}`;
-  }
-
-  return `${toIniHeader(scopeConfig)}\n\n${toIni(data)}`;
-}
-
-function toYaml(value, indent = 0) {
-  if (Array.isArray(value)) {
-    return value
-      .map((item) => `${' '.repeat(indent)}- ${isObjectLike(item) ? `\n${toYaml(item, indent + 2)}` : formatYamlScalar(item)}`)
-      .join('\n');
-  }
-
-  if (isObjectLike(value)) {
-    return `${Object.entries(value)
-      .map(([key, child]) => (
-        isObjectLike(child)
-          ? `${' '.repeat(indent)}${key}:\n${toYaml(child, indent + 2)}`
-          : `${' '.repeat(indent)}${key}: ${formatYamlScalar(child)}`
-      ))
-      .join('\n')}\n`;
-  }
-
-  return `${' '.repeat(indent)}${formatYamlScalar(value)}`;
-}
-
-function flattenEntries(value, path = []) {
-  if (Array.isArray(value)) {
-    return value.flatMap((item, index) => flattenEntries(item, [...path, index]));
-  }
-
-  if (isObjectLike(value)) {
-    return Object.entries(value).flatMap(([key, child]) => flattenEntries(child, [...path, key]));
-  }
-
-  return [[path.join('.'), value]];
-}
-
-function isObjectLike(value) {
-  return value !== null && typeof value === 'object';
-}
-
-function formatYamlScalar(value) {
-  if (typeof value === 'string') return JSON.stringify(value);
-  if (value === null || value === undefined) return 'null';
-  return String(value);
-}
-
-function formatScalar(value) {
-  if (value === null || value === undefined) return '';
-  return String(value);
-}
-
-function formatEnvValue(value) {
-  const scalar = formatScalar(value);
-  return /^[A-Za-z0-9_./:-]*$/.test(scalar) ? scalar : JSON.stringify(scalar);
-}
-
-function formatTomlValue(value) {
-  if (Array.isArray(value)) return `[${value.map(formatTomlValue).join(', ')}]`;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (value === null || value === undefined) return '""';
-  if (typeof value === 'object') return JSON.stringify(JSON.stringify(value));
-  return JSON.stringify(String(value));
-}
-
-function toToml(data) {
-  const lines = [];
-  Object.entries(data).forEach(([section, value]) => {
-    writeTomlSection(lines, [section], value);
-  });
-  return `${lines.join('\n')}\n`;
-}
-
-function writeTomlSection(lines, path, value) {
-  if (!isObjectLike(value) || Array.isArray(value)) {
-    lines.push(`${path.map(toTomlKey).join('.')} = ${formatTomlValue(value)}`);
-    return;
-  }
-
-  const scalars = [];
-  const children = [];
-  Object.entries(value).forEach(([key, child]) => {
-    if (isObjectLike(child)) {
-      children.push([key, child]);
-    } else {
-      scalars.push([key, child]);
-    }
-  });
-
-  if (scalars.length > 0) {
-    lines.push(`[${path.map(toTomlKey).join('.')}]`);
-    scalars.forEach(([key, child]) => {
-      lines.push(`${toTomlKey(key)} = ${formatTomlValue(child)}`);
-    });
-    lines.push('');
-  }
-
-  children.forEach(([key, child]) => writeTomlSection(lines, [...path, key], child));
-}
-
-function toTomlKey(key) {
-  const normalized = String(key);
-  return /^[A-Za-z0-9_-]+$/.test(normalized) ? normalized : JSON.stringify(normalized);
-}
-
-function toIniHeader(scopeConfig) {
-  return [
-    '; Multi-Project Configuration Export',
-    '; Generated from resolved effective configuration',
-    `; Project: ${scopeConfig.projectName} | Site: ${scopeConfig.scope.siteName} | Env: ${scopeConfig.scope.environmentName}`,
-  ].join('\n');
-}
-
-function toIni(data) {
-  const lines = [];
-  Object.entries(data).forEach(([section, value]) => {
-    lines.push(`[${section}]`);
-    flattenEntries(value).forEach(([key, child]) => {
-      lines.push(`${key}=${formatScalar(child)}`);
-    });
-    lines.push('');
-  });
-  return `${lines.join('\n').trimEnd()}\n`;
-}
-
-function extensionForFormat(format) {
-  if (format === 'YAML') return 'yaml';
-  if (format === 'JSON') return 'json';
-  if (format === 'Properties') return 'properties';
-  if (format === 'TOML') return 'toml';
-  if (format === 'INI') return 'ini';
-  return 'env';
-}
-
-function mimeTypeForFormat(format) {
-  return format === 'JSON' ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8';
-}
-
-function toEnvKey(key) {
-  return key
-    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-    .replace(/[^A-Za-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .toUpperCase();
-}
-
-function countLeafValues(value) {
-  if (!value) return 0;
-  if (Array.isArray(value)) return value.reduce((sum, item) => sum + countLeafValues(item), 0);
-  if (typeof value === 'object') return Object.values(value).reduce((sum, item) => sum + countLeafValues(item), 0);
-  return 1;
 }
