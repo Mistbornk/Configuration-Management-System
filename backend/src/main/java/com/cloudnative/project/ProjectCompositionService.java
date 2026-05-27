@@ -3,6 +3,7 @@ package com.cloudnative.project;
 import com.cloudnative.configuration.Configuration;
 import com.cloudnative.configuration.ConfigurationKind;
 import com.cloudnative.configuration.ConfigurationRepository;
+import com.cloudnative.configuration.SecretMaskingService;
 import com.cloudnative.configuration.TemplateKeyPathExtractor;
 import com.cloudnative.configuration.TemplateType;
 import com.cloudnative.configuration.TemplateTypeRepository;
@@ -26,6 +27,7 @@ import com.cloudnative.project.dto.ProjectScopeCreateRequest;
 import com.cloudnative.project.dto.ProjectTemplateSelectionRequest;
 import com.cloudnative.project.dto.ProjectTemplateSelectionResponse;
 import com.cloudnative.project.dto.ProjectUpdateRequest;
+import com.cloudnative.project.dto.OverrideResponse;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -56,6 +58,7 @@ public class ProjectCompositionService {
     private final SiteRepository siteRepository;
     private final EnvironmentRepository environmentRepository;
     private final TemplateKeyPathExtractor keyPathExtractor;
+    private final SecretMaskingService secretMaskingService;
     private final JdbcTemplate jdbcTemplate;
 
     public ProjectCompositionService(
@@ -68,6 +71,7 @@ public class ProjectCompositionService {
             SiteRepository siteRepository,
             EnvironmentRepository environmentRepository,
             TemplateKeyPathExtractor keyPathExtractor,
+            SecretMaskingService secretMaskingService,
             JdbcTemplate jdbcTemplate
     ) {
         this.projectRepository = projectRepository;
@@ -79,6 +83,7 @@ public class ProjectCompositionService {
         this.siteRepository = siteRepository;
         this.environmentRepository = environmentRepository;
         this.keyPathExtractor = keyPathExtractor;
+        this.secretMaskingService = secretMaskingService;
         this.jdbcTemplate = jdbcTemplate;
     }
 
@@ -447,10 +452,10 @@ public class ProjectCompositionService {
         }
         List<String> keyPaths = keyPathExtractor.leafPaths(template.getParsedContent());
         Set<String> keyPathSet = new HashSet<>(keyPaths);
-        List<com.cloudnative.project.dto.OverrideResponse> sectionOverrides = activeOverrides.stream()
+        List<OverrideResponse> sectionOverrides = activeOverrides.stream()
                 .filter(override -> template.getId().equals(override.getTemplateConfigId()))
                 .filter(override -> keyPathSet.contains(override.getConfigKey()))
-                .map(com.cloudnative.project.dto.OverrideResponse::from)
+                .map(this::toMaskedOverrideResponse)
                 .toList();
 
         return new ProjectConfigSectionResponse(
@@ -459,11 +464,25 @@ public class ProjectCompositionService {
                 TemplateTypeResponse.from(template.getTemplateType()),
                 template.getFormat(),
                 template.getStatus(),
-                template.getRawContent(),
-                template.getParsedContent(),
+                secretMaskingService.maskRawContent(template.getFormat(), template.getParsedContent()),
+                secretMaskingService.mask(template.getParsedContent()),
                 keyPaths,
                 source.getPriority(),
                 sectionOverrides
+        );
+    }
+
+    private OverrideResponse toMaskedOverrideResponse(ConfigurationOverride override) {
+        return new OverrideResponse(
+                override.getId(),
+                override.getProjectId(),
+                override.getScopeId(),
+                override.getTemplateConfigId(),
+                override.getConfigKey(),
+                secretMaskingService.maskValueForKey(override.getConfigKey(), override.getValue()),
+                override.isDeleted(),
+                override.getCreatedBy(),
+                override.getCreatedAt()
         );
     }
 }

@@ -4,6 +4,7 @@ import com.cloudnative.configuration.Configuration;
 import com.cloudnative.configuration.ConfigurationFormat;
 import com.cloudnative.configuration.ConfigurationKind;
 import com.cloudnative.configuration.ConfigurationRepository;
+import com.cloudnative.configuration.SecretMaskingService;
 import com.cloudnative.configuration.ConfigurationStatus;
 import com.cloudnative.configuration.TemplateKeyPathExtractor;
 import com.cloudnative.configuration.TemplateType;
@@ -169,6 +170,57 @@ class ProjectCompositionServiceTest {
         assertThat(response.sections().get(0).overrides().get(0).value().asInt()).isEqualTo(45);
     }
 
+    @Test
+    void scopeConfigMasksSensitiveTemplateAndOverrideValues() {
+        ObjectMapper objectMapper = new ObjectMapper();
+        Project project = project("core-api", "Core API");
+        Scope scope = scope(PROJECT_ID);
+        var parsedContent = objectMapper.createObjectNode();
+        parsedContent.put("username", "service-user");
+        parsedContent.put("password", "super-secret");
+        parsedContent.put("apiKey", "live-api-key");
+        parsedContent.set("nested", objectMapper.createObjectNode().put("clientSecret", "oauth-secret"));
+
+        Configuration dbTemplate = new Configuration(
+                "db-prod.json",
+                ConfigurationFormat.json,
+                parsedContent.toString(),
+                parsedContent,
+                ConfigurationKind.template,
+                templateType(DB_TYPE_ID, "db", "DB"),
+                ConfigurationStatus.draft,
+                null
+        );
+        ReflectionTestUtils.setField(dbTemplate, "id", DB_TEMPLATE_ID);
+        ConfigurationOverride override = new ConfigurationOverride(
+                PROJECT_ID,
+                SCOPE_ID,
+                DB_TEMPLATE_ID,
+                "password",
+                objectMapper.getNodeFactory().textNode("override-secret"),
+                UUID.randomUUID()
+        );
+
+        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
+        when(scopeRepository.findByIdAndProjectIdWithSiteAndEnvironment(SCOPE_ID, PROJECT_ID))
+                .thenReturn(Optional.of(scope));
+        when(sourceRepository.findByScopeIdAndEnabledTrueOrderByPriorityAsc(SCOPE_ID))
+                .thenReturn(List.of(new ProjectConfigurationSource(PROJECT_ID, SCOPE_ID, DB_TEMPLATE_ID, 100)));
+        when(configurationRepository.findAllById(List.of(DB_TEMPLATE_ID))).thenReturn(List.of(dbTemplate));
+        when(overrideRepository.findByProjectIdAndScopeIdAndIsDeletedFalse(PROJECT_ID, SCOPE_ID))
+                .thenReturn(List.of(override));
+
+        var response = service().findScopeConfig(PROJECT_ID, SCOPE_ID);
+        var section = response.sections().get(0);
+
+        assertThat(section.parsedContent().get("username").asText()).isEqualTo("service-user");
+        assertThat(section.parsedContent().get("password").asText()).isEqualTo(SecretMaskingService.MASK);
+        assertThat(section.parsedContent().get("apiKey").asText()).isEqualTo(SecretMaskingService.MASK);
+        assertThat(section.parsedContent().get("nested").get("clientSecret").asText()).isEqualTo(SecretMaskingService.MASK);
+        assertThat(section.rawContent()).doesNotContain("super-secret", "live-api-key", "oauth-secret");
+        assertThat(section.overrides().get(0).value().asText()).isEqualTo(SecretMaskingService.MASK);
+    }
+
     private ProjectCompositionService service() {
         return new ProjectCompositionService(
                 projectRepository,
@@ -180,6 +232,7 @@ class ProjectCompositionServiceTest {
                 siteRepository,
                 environmentRepository,
                 new TemplateKeyPathExtractor(),
+                new SecretMaskingService(new ObjectMapper()),
                 jdbcTemplate
         );
     }
