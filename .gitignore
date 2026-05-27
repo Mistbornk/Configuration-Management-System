@@ -6,5 +6,6 @@
 /coverage/*
 /backend/target/*
 *.nvmrc
+!/.nvmrc
 .vscode/
 *.DS_Store
