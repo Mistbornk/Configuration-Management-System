@@ -643,7 +643,7 @@ function PageRouter({
         />
       );
     case PAGES.EXPORTS:
-      return <Export />;
+      return <Export token={token} projects={projects} />;
     case PAGES.ADMIN:
       if (!isAdmin) {
         return <p className="text-sm text-slate-500">Admin role is required to access this page.</p>;
