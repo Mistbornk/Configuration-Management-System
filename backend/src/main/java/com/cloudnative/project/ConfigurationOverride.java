@@ -27,6 +27,9 @@ public class ConfigurationOverride {
     @Column(name = "scope_id", nullable = false)
     private UUID scopeId;
 
+    @Column(name = "template_config_id", nullable = false)
+    private UUID templateConfigId;
+
     @Column(name = "config_key", nullable = false, length = 255)
     private String configKey;
 
@@ -50,12 +53,14 @@ public class ConfigurationOverride {
     public ConfigurationOverride(
             UUID projectId,
             UUID scopeId,
+            UUID templateConfigId,
             String configKey,
             JsonNode value,
             UUID createdBy
     ) {
         this.projectId = projectId;
         this.scopeId = scopeId;
+        this.templateConfigId = templateConfigId;
         this.configKey = configKey;
         this.value = value;
         this.isDeleted = false;
@@ -82,6 +87,10 @@ public class ConfigurationOverride {
 
     public UUID getScopeId() {
         return scopeId;
+    }
+
+    public UUID getTemplateConfigId() {
+        return templateConfigId;
     }
 
     public String getConfigKey() {

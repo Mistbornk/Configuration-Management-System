@@ -1,0 +1,79 @@
+services:
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: cloudnative
+      POSTGRES_PASSWORD: cloudnative
+      POSTGRES_DB: cloud_native_db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cloudnative -d cloud_native_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - production-like-postgres-data:/var/lib/postgresql/data
+    networks:
+      - app-network
+
+  backend:
+    build:
+      context: ../../backend
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_PORT: 8080
+      DATABASE_URL: jdbc:postgresql://postgres:5432/cloud_native_db
+      DATABASE_USERNAME: cloudnative
+      DATABASE_PASSWORD: cloudnative
+      CORS_ALLOWED_ORIGINS: http://localhost:8090,http://127.0.0.1:8090
+      JWT_SECRET: replace-this-production-like-secret-before-sharing
+      JWT_EXPIRATION_SECONDS: 3600
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health | grep -q UP"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+    networks:
+      - app-network
+
+  frontend:
+    build:
+      context: ../../frontend
+      args:
+        # Empty means same-origin API calls, routed by the reverse proxy.
+        VITE_API_BASE_URL: ""
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/health | grep -q OK"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    networks:
+      - app-network
+
+  reverse-proxy:
+    image: nginx:1.27-alpine
+    ports:
+      - "8090:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/lb-health | grep -q OK"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    networks:
+      - app-network
+
+networks:
+  app-network:
+
+volumes:
+  production-like-postgres-data:

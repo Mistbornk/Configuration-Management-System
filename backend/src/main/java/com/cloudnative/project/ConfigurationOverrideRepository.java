@@ -8,8 +8,8 @@ import java.util.UUID;
 
 public interface ConfigurationOverrideRepository extends JpaRepository<ConfigurationOverride, UUID> {
 
-    Optional<ConfigurationOverride> findByProjectIdAndScopeIdAndConfigKey(
-            UUID projectId, UUID scopeId, String configKey);
+    Optional<ConfigurationOverride> findByProjectIdAndScopeIdAndTemplateConfigIdAndConfigKey(
+            UUID projectId, UUID scopeId, UUID templateConfigId, String configKey);
 
     List<ConfigurationOverride> findByProjectIdAndScopeIdAndIsDeletedFalse(
             UUID projectId, UUID scopeId);

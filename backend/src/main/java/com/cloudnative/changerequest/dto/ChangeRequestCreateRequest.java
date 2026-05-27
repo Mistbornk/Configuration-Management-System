@@ -31,6 +31,7 @@ public record ChangeRequestCreateRequest(
     }
 
     public record OverrideItem(
+            UUID templateId,
             String configKey,
             JsonNode value,
             boolean deleted

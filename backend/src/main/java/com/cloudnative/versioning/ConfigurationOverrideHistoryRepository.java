@@ -15,9 +15,10 @@ public interface ConfigurationOverrideHistoryRepository
     List<ConfigurationOverrideHistory> findBySessionIdIn(Collection<UUID> sessionIds);
 
     List<ConfigurationOverrideHistory>
-        findByProjectIdAndScopeIdAndConfigKeyAndCreatedAtGreaterThanOrderByCreatedAtAsc(
+        findByProjectIdAndScopeIdAndTemplateConfigIdAndConfigKeyAndCreatedAtGreaterThanOrderByCreatedAtAsc(
             UUID projectId,
             UUID scopeId,
+            UUID templateConfigId,
             String configKey,
             LocalDateTime createdAt
         );

@@ -30,6 +30,9 @@ public class ConfigurationOverrideHistory {
     @Column(name = "scope_id", nullable = false)
     private UUID scopeId;
 
+    @Column(name = "template_config_id")
+    private UUID templateConfigId;
+
     @Column(name = "config_key", nullable = false, length = 255)
     private String configKey;
 
@@ -58,6 +61,7 @@ public class ConfigurationOverrideHistory {
             UUID sessionId,
             UUID projectId,
             UUID scopeId,
+            UUID templateConfigId,
             String configKey,
             JsonNode beforeValue,
             JsonNode afterValue,
@@ -67,6 +71,7 @@ public class ConfigurationOverrideHistory {
         this.sessionId = sessionId;
         this.projectId = projectId;
         this.scopeId = scopeId;
+        this.templateConfigId = templateConfigId;
         this.configKey = configKey;
         this.beforeValue = beforeValue;
         this.afterValue = afterValue;
@@ -88,6 +93,10 @@ public class ConfigurationOverrideHistory {
 
     public UUID getScopeId() {
         return scopeId;
+    }
+
+    public UUID getTemplateConfigId() {
+        return templateConfigId;
     }
 
     public String getConfigKey() {

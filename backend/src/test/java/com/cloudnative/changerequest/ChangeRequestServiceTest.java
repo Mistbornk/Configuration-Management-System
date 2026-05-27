@@ -105,7 +105,7 @@ class ChangeRequestServiceTest {
         when(userAccountRepository.findAllById(anyIterable())).thenReturn(List.of(user(REQUESTER_ID, "alice")));
         when(scopeRepository.findById(SCOPE_ID)).thenReturn(Optional.of(new Scope(PROJECT_ID)));
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project("Core API")));
-        when(overrideService.currentState(PROJECT_ID, SCOPE_ID, "feature.enabled"))
+        when(overrideService.currentState(PROJECT_ID, SCOPE_ID, TEMPLATE_ID, "feature.enabled"))
                 .thenReturn(new OverrideService.OverrideState(JsonNodeFactory.instance.booleanNode(false), false));
 
         var response = service().open(new ChangeRequestCreateRequest(
@@ -118,6 +118,7 @@ class ChangeRequestServiceTest {
                 null,
                 null,
                 List.of(new ChangeRequestCreateRequest.OverrideItem(
+                        TEMPLATE_ID,
                         "feature.enabled",
                         JsonNodeFactory.instance.booleanNode(true),
                         false

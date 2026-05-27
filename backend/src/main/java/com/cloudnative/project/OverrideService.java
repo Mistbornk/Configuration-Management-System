@@ -44,8 +44,9 @@ public class OverrideService {
      * "before" side of a change-request diff.
      */
     @Transactional(readOnly = true)
-    public OverrideState currentState(UUID projectId, UUID scopeId, String configKey) {
-        return overrideRepository.findByProjectIdAndScopeIdAndConfigKey(projectId, scopeId, configKey)
+    public OverrideState currentState(UUID projectId, UUID scopeId, UUID templateId, String configKey) {
+        return overrideRepository
+                .findByProjectIdAndScopeIdAndTemplateConfigIdAndConfigKey(projectId, scopeId, templateId, configKey)
                 .map(override -> new OverrideState(override.getValue(), override.isDeleted()))
                 .orElse(new OverrideState(null, false));
     }
@@ -59,6 +60,7 @@ public class OverrideService {
             UUID sessionId,
             UUID projectId,
             UUID scopeId,
+            UUID templateId,
             String configKey,
             JsonNode value,
             boolean deleted,
@@ -67,7 +69,8 @@ public class OverrideService {
         validateScope(projectId, scopeId);
 
         Optional<ConfigurationOverride> existing =
-                overrideRepository.findByProjectIdAndScopeIdAndConfigKey(projectId, scopeId, configKey);
+                overrideRepository.findByProjectIdAndScopeIdAndTemplateConfigIdAndConfigKey(
+                        projectId, scopeId, templateId, configKey);
         JsonNode beforeValue = existing.map(ConfigurationOverride::getValue).orElse(null);
         boolean beforeDeleted = existing.map(ConfigurationOverride::isDeleted).orElse(false);
 
@@ -77,13 +80,14 @@ public class OverrideService {
             existing.get().setValue(value);
         } else {
             overrideRepository.save(
-                    new ConfigurationOverride(projectId, scopeId, configKey, value, actorId));
+                    new ConfigurationOverride(projectId, scopeId, templateId, configKey, value, actorId));
         }
 
         versionHistoryService.recordOverrideChange(
                 sessionId,
                 projectId,
                 scopeId,
+                templateId,
                 configKey,
                 beforeValue,
                 deleted ? null : value,
