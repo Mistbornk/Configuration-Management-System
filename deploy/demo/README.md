@@ -4,6 +4,12 @@ This demo runs the backend behind an Nginx load balancer on one machine. It is
 intended to demonstrate the Phase 1 / Phase 2 deployment concepts from the
 system design document without requiring multiple servers.
 
+For the production-oriented reverse proxy template, see:
+
+```text
+deploy/nginx.production.conf
+```
+
 The backend runs with `SPRING_PROFILES_ACTIVE=prod,demo`: `prod` keeps the app
 close to the production runtime settings, while `demo` enables the
 load-balancing inspection endpoint.
@@ -53,6 +59,12 @@ a clean database and cache.
 
 ## Load Balancing Demo
 
+First verify the backend health endpoint through the load balancer:
+
+```bash
+curl http://127.0.0.1:8088/api/health
+```
+
 Call the system instance endpoint multiple times:
 
 ```bash
@@ -85,3 +97,12 @@ This is a single-machine deployment demo. It shows containerization, horizontal
 backend replicas, a reverse proxy / load balancer, PostgreSQL, Redis, and a
 message broker. It does not claim to provide true multi-machine high
 availability, multi-region failover, database sharding, or Redis clustering.
+
+The production pattern is:
+
+```text
+Users -> DNS / HTTPS -> Reverse Proxy -> Backend API replicas -> PostgreSQL / Neon
+```
+
+The current backend is JWT/stateless from the load balancer's perspective, so it
+does not require sticky sessions.

@@ -147,6 +147,34 @@ mvn verify -Dexcluded.test.tags=
 
 The detailed explanation and Docker-related notes live in [backend/README.md](backend/README.md).
 
+## Deployment Architecture
+
+The target deployment architecture is:
+
+```text
+Users
+  -> DNS / HTTPS
+  -> Load Balancer / Reverse Proxy
+      -> Frontend static app
+      -> Backend API replica pool
+          -> PostgreSQL / Neon
+```
+
+The backend is designed to be stateless for request routing because it uses JWT
+authentication and stores source-of-truth data in PostgreSQL. That allows future
+backend replicas to sit behind a load balancer without sticky sessions.
+
+Deployment references live in [deploy/README.md](deploy/README.md):
+
+- `deploy/nginx.production.conf`: production-oriented reverse proxy template
+- `deploy/demo/`: local Docker Compose demo with Nginx and scaled backend replicas
+
+The backend health endpoint for load balancers and uptime checks is:
+
+```text
+GET /api/health
+```
+
 ## Repository Structure
 
 ```text
@@ -167,6 +195,9 @@ The detailed explanation and Docker-related notes live in [backend/README.md](ba
 
 - [backend/README.md](backend/README.md)
   Backend setup, PostgreSQL, Flyway, local testing, and coverage
+
+- [deploy/README.md](deploy/README.md)
+  Deployment topology, load balancing model, Nginx reverse proxy template, and production checklist
 
 - [docs/security-scanning.md](docs/security-scanning.md)
   Manual dependency vulnerability scanning commands for frontend and backend
