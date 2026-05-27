@@ -48,7 +48,7 @@ describe('exports API', () => {
     }, 'Bearer token-1');
 
     expect(result.filename).toBe('core-api-prod.properties');
-    expect(await result.blob.text()).toBe('application.port=8080\\n');
+    expect(await new Response(result.blob).text()).toBe('application.port=8080\\n');
     expect(fetch).toHaveBeenCalledWith('http://localhost:8080/api/exports/download', expect.objectContaining({
       method: 'POST',
       headers: expect.objectContaining({
