@@ -180,7 +180,9 @@ export function AuthProvider({ children }) {
 
     const stored = readStoredSession();
     if (!stored?.token) {
-      setState(unauthenticatedState());
+      setState((current) => (
+        current.status === 'loading' ? unauthenticatedState() : current
+      ));
       return () => {
         isCancelled = true;
       };

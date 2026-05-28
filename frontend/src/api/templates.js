@@ -70,6 +70,24 @@ export async function createTemplateType({ code, name, description }, token) {
   });
 }
 
+export async function updateTemplateType(id, { name, description }, token) {
+  return httpRequest(`/api/template-types/${id}`, {
+    method: 'PUT',
+    token,
+    headers: {
+      Accept: 'application/json',
+    },
+    body: { name, description },
+  });
+}
+
+export async function deleteTemplateType(id, token) {
+  return httpRequest(`/api/template-types/${id}`, {
+    method: 'DELETE',
+    token,
+  });
+}
+
 function formatLabel(format) {
   return String(format ?? '').toUpperCase();
 }

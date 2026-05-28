@@ -30,4 +30,9 @@ public interface ConfigurationRepository extends JpaRepository<Configuration, UU
             ConfigurationKind kind,
             UUID templateTypeId
     );
+
+    boolean existsByKindAndTemplateType_IdAndDeletedAtIsNull(
+            ConfigurationKind kind,
+            UUID templateTypeId
+    );
 }
