@@ -16,6 +16,10 @@ export default defineConfig({
       exclude: [
         'src/main.jsx',
         'src/data/**',
+        'src/PrototypeUI.jsx',
+        'src/pages/Projects.jsx',
+        'src/pages/Search.jsx',
+        'src/pages/Versions.jsx',
         'src/styles/**',
         'src/**/index.js',
         'src/**/*.config.{js,jsx}',
