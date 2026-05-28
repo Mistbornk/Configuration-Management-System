@@ -197,12 +197,14 @@ export function Dashboard({ onNavigate, onOpenRequests, token }) {
             <div
               key={tile.page}
               className="relative"
-              onMouseEnter={() => setHoveredTile(tile.page)}
-              onMouseLeave={() => setHoveredTile(null)}
             >
               <button
                 type="button"
                 onClick={handleClick}
+                onMouseEnter={() => setHoveredTile(tile.page)}
+                onMouseLeave={() => setHoveredTile(null)}
+                onFocus={() => setHoveredTile(tile.page)}
+                onBlur={() => setHoveredTile(null)}
                 className="w-full text-left bg-white border border-slate-200 rounded-xl shadow-sm px-4 py-4 hover:border-indigo-300 hover:shadow transition"
               >
                 <div className="flex items-center gap-2 text-slate-500">

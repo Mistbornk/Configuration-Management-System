@@ -90,9 +90,9 @@ describe('Dashboard', () => {
     expect(screen.getByText('v2')).toBeInTheDocument();
 
     const templatesTile = screen.getAllByRole('button', { name: /Templates/i })[0];
-    fireEvent.mouseEnter(templatesTile.parentElement);
+    fireEvent.mouseEnter(templatesTile);
     expect(screen.getByText('Application Config')).toBeInTheDocument();
-    fireEvent.mouseLeave(templatesTile.parentElement);
+    fireEvent.mouseLeave(templatesTile);
 
     fireEvent.click(screen.getAllByRole('button', { name: /Requests/i })[0]);
     expect(onOpenRequests).toHaveBeenCalledWith('pending');
