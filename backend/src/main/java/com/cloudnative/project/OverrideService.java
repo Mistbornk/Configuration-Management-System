@@ -55,6 +55,7 @@ public class OverrideService {
      * Applies one override change under an already-created change session (a
      * change request being approved) and records it to version history.
      */
+    @SuppressWarnings("java:S107")
     @Transactional
     public void applyChange(
             UUID sessionId,
