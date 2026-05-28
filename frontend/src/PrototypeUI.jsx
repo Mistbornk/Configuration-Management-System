@@ -643,6 +643,9 @@ function PageRouter({
           onUpdateProject={onUpdateProject}
           onDeleteProject={onDeleteProject}
           onUpdateProjectTemplates={onUpdateProjectTemplates}
+          onUpdateTemplate={onUpdateTemplate}
+          onDeleteTemplate={onDeleteTemplate}
+          onFetchTemplateImpact={fetchTemplateImpact}
           onAddProjectScope={onAddProjectScope}
           onRemoveProjectScope={onRemoveProjectScope}
           onCreateOverrideRequest={onCreateOverrideRequest}
