@@ -58,6 +58,9 @@ public class TemplateTypeController {
         if (templateTypeRepository.existsByCode(request.code())) {
             throw new ResponseStatusException(CONFLICT, "Template type code already exists");
         }
+        if (templateTypeRepository.existsByNameIgnoreCase(request.name())) {
+            throw new ResponseStatusException(CONFLICT, "Template type name already exists");
+        }
 
         TemplateType created = templateTypeRepository.save(
                 new TemplateType(request.code(), request.name(), request.description())
@@ -74,6 +77,9 @@ public class TemplateTypeController {
         roleGuard.requireWriterOrAdmin(authenticatedUser);
         TemplateType templateType = templateTypeRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Template type not found"));
+        if (templateTypeRepository.existsByNameIgnoreCaseAndIdNot(request.name(), id)) {
+            throw new ResponseStatusException(CONFLICT, "Template type name already exists");
+        }
 
         templateType.update(request.name(), request.description());
         return TemplateTypeResponse.from(templateTypeRepository.save(templateType));

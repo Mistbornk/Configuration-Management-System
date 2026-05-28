@@ -53,13 +53,12 @@ describe('Templates template type management', () => {
     expect(screen.getByText('1 template')).toBeInTheDocument();
     expect(screen.getByTitle('Cannot delete a type that is used by templates')).toBeDisabled();
 
-    fireEvent.change(screen.getByPlaceholderText('code'), { target: { value: 'auth' } });
     fireEvent.change(screen.getByPlaceholderText('Type name'), { target: { value: 'Auth Config' } });
     fireEvent.change(screen.getByPlaceholderText('Description'), { target: { value: 'Auth settings' } });
     fireEvent.click(screen.getByRole('button', { name: /Create Type/i }));
 
     await waitFor(() => expect(props.onCreateTemplateType).toHaveBeenCalledWith({
-      code: 'auth',
+      code: 'auth_config',
       name: 'Auth Config',
       description: 'Auth settings',
     }));
@@ -77,5 +76,31 @@ describe('Templates template type management', () => {
     fireEvent.click(screen.getByTitle('Delete template type'));
 
     await waitFor(() => expect(props.onDeleteTemplateType).toHaveBeenCalledWith(templateTypes[1]));
+  });
+
+  it('generates a unique code when a previous renamed type still owns the base code', async () => {
+    const renamedTypes = [
+      { id: 'type-old-aaa', code: 'aaa', name: 'bbb', description: 'Renamed type' },
+    ];
+    const props = renderTemplates({
+      templateTypes: renamedTypes,
+      templates: [],
+      onCreateTemplateType: vi.fn().mockResolvedValue({
+        id: 'type-new-aaa',
+        code: 'aaa_2',
+        name: 'aaa',
+        description: '',
+      }),
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Manage Types/i }));
+    fireEvent.change(screen.getByPlaceholderText('Type name'), { target: { value: 'aaa' } });
+    fireEvent.click(screen.getByRole('button', { name: /Create Type/i }));
+
+    await waitFor(() => expect(props.onCreateTemplateType).toHaveBeenCalledWith({
+      code: 'aaa_2',
+      name: 'aaa',
+      description: '',
+    }));
   });
 });

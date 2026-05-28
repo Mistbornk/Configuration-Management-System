@@ -534,7 +534,7 @@ export function Templates({
 }
 
 function TemplateTypeManagementModal({ templateTypes, templates, onClose, onCreate, onUpdate, onDelete }) {
-  const [createDraft, setCreateDraft] = useState({ code: '', name: '', description: '' });
+  const [createDraft, setCreateDraft] = useState({ name: '', description: '' });
   const [editingId, setEditingId] = useState(null);
   const [editDraft, setEditDraft] = useState({ name: '', description: '' });
   const [pendingAction, setPendingAction] = useState('');
@@ -557,12 +557,16 @@ function TemplateTypeManagementModal({ templateTypes, templates, onClose, onCrea
 
   const submitCreate = async () => {
     const payload = {
-      code: createDraft.code.trim(),
+      code: uniqueTemplateTypeCode(createDraft.name, templateTypes),
       name: createDraft.name.trim(),
       description: createDraft.description.trim(),
     };
-    if (!payload.code || !payload.name) {
-      setError('Code and name are required.');
+    if (!payload.name) {
+      setError('Name is required.');
+      return;
+    }
+    if (!payload.code) {
+      setError('Name must contain at least one letter or number.');
       return;
     }
 
@@ -570,7 +574,7 @@ function TemplateTypeManagementModal({ templateTypes, templates, onClose, onCrea
     setError('');
     try {
       await onCreate(payload);
-      setCreateDraft({ code: '', name: '', description: '' });
+      setCreateDraft({ name: '', description: '' });
     } catch (createError) {
       setError(createError.message ?? 'Failed to create template type.');
     } finally {
@@ -650,22 +654,14 @@ function TemplateTypeManagementModal({ templateTypes, templates, onClose, onCrea
           <section className="rounded-lg border border-slate-200 bg-slate-50/60 p-4 space-y-3">
             <div>
               <p className="text-sm font-bold text-slate-900">Create Type</p>
-              <p className="text-xs text-slate-500 mt-1">Code is permanent after creation.</p>
+              <p className="text-xs text-slate-500 mt-1">A stable code is generated once from the name.</p>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-[160px_1fr] gap-3">
-              <input
-                value={createDraft.code}
-                onChange={(event) => updateCreateDraft('code', event.target.value)}
-                placeholder="code"
-                className="px-3 py-2 rounded-lg border border-slate-200 text-sm focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-              />
-              <input
-                value={createDraft.name}
-                onChange={(event) => updateCreateDraft('name', event.target.value)}
-                placeholder="Type name"
-                className="px-3 py-2 rounded-lg border border-slate-200 text-sm focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-              />
-            </div>
+            <input
+              value={createDraft.name}
+              onChange={(event) => updateCreateDraft('name', event.target.value)}
+              placeholder="Type name"
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+            />
             <textarea
               value={createDraft.description}
               onChange={(event) => updateCreateDraft('description', event.target.value)}
@@ -1467,6 +1463,35 @@ function buildTemplateTypeSummaries(templateTypes, templates) {
 function getTemplateTypeId(type) {
   const id = type?.id ?? type?.code ?? type?.name;
   return id == null ? null : String(id);
+}
+
+function slugifyTemplateTypeCode(name) {
+  return String(name ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+function uniqueTemplateTypeCode(name, templateTypes) {
+  const baseCode = slugifyTemplateTypeCode(name);
+  if (!baseCode) return '';
+
+  const usedCodes = new Set(
+    templateTypes
+      .map((type) => String(type.code ?? '').toLowerCase())
+      .filter(Boolean),
+  );
+
+  if (!usedCodes.has(baseCode)) return baseCode;
+
+  let suffix = 2;
+  let candidate = `${baseCode}_${suffix}`;
+  while (usedCodes.has(candidate)) {
+    suffix += 1;
+    candidate = `${baseCode}_${suffix}`;
+  }
+  return candidate;
 }
 
 function buildTemplateImpact(projects, template) {

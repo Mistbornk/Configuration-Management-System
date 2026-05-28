@@ -88,8 +88,10 @@ describe('AuthProvider', () => {
       </AuthProvider>,
     );
 
-    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('authenticated'));
-    expect(screen.getByTestId('user')).toHaveTextContent('alice');
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('authenticated');
+      expect(screen.getByTestId('user')).toHaveTextContent('alice');
+    });
 
     const stored = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY));
     expect(stored.token).toBe('seed-token');
@@ -157,7 +159,10 @@ describe('AuthProvider', () => {
       </AuthProvider>,
     );
 
-    await screen.findByTestId('status');
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('authenticated');
+      expect(screen.getByTestId('user')).toHaveTextContent('alice');
+    });
     fireEvent.click(screen.getByText('update-roles'));
 
     await waitFor(() => {

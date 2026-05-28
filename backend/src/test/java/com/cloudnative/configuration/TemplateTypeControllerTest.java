@@ -70,6 +70,7 @@ class TemplateTypeControllerTest {
     @Test
     void createsTemplateType() throws Exception {
         when(templateTypeRepository.existsByCode("cache")).thenReturn(false);
+        when(templateTypeRepository.existsByNameIgnoreCase("Cache Config")).thenReturn(false);
         when(templateTypeRepository.save(any(TemplateType.class))).thenAnswer(invocation -> {
             TemplateType saved = invocation.getArgument(0);
             ReflectionTestUtils.setField(saved, "id", TYPE_ID);
@@ -110,9 +111,27 @@ class TemplateTypeControllerTest {
     }
 
     @Test
+    void rejectsDuplicateTemplateTypeNameOnCreate() throws Exception {
+        when(templateTypeRepository.existsByCode("database")).thenReturn(false);
+        when(templateTypeRepository.existsByNameIgnoreCase("Database Config")).thenReturn(true);
+
+        mockMvc.perform(post("/api/template-types")
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "code": "database",
+                                  "name": "Database Config",
+                                  "description": "Duplicate name"
+                                }
+                                """))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
     void updatesTemplateTypeNameAndDescriptionWithoutChangingCode() throws Exception {
         TemplateType existing = templateType(TYPE_ID, "db", "Database Config", "Database settings");
         when(templateTypeRepository.findById(TYPE_ID)).thenReturn(Optional.of(existing));
+        when(templateTypeRepository.existsByNameIgnoreCaseAndIdNot("Database Defaults", TYPE_ID)).thenReturn(false);
         when(templateTypeRepository.save(any(TemplateType.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         mockMvc.perform(put("/api/template-types/{id}", TYPE_ID)
@@ -127,6 +146,23 @@ class TemplateTypeControllerTest {
                 .andExpect(jsonPath("$.code").value("db"))
                 .andExpect(jsonPath("$.name").value("Database Defaults"))
                 .andExpect(jsonPath("$.description").value("Updated database settings"));
+    }
+
+    @Test
+    void rejectsDuplicateTemplateTypeNameOnUpdate() throws Exception {
+        TemplateType existing = templateType(TYPE_ID, "db", "Database Config", "Database settings");
+        when(templateTypeRepository.findById(TYPE_ID)).thenReturn(Optional.of(existing));
+        when(templateTypeRepository.existsByNameIgnoreCaseAndIdNot("Cache Config", TYPE_ID)).thenReturn(true);
+
+        mockMvc.perform(put("/api/template-types/{id}", TYPE_ID)
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "Cache Config",
+                                  "description": "Duplicate name"
+                                }
+                                """))
+                .andExpect(status().isConflict());
     }
 
     @Test

@@ -9,6 +9,10 @@ import java.util.UUID;
 public interface TemplateTypeRepository extends JpaRepository<TemplateType, UUID> {
     boolean existsByCode(String code);
 
+    boolean existsByNameIgnoreCase(String name);
+
+    boolean existsByNameIgnoreCaseAndIdNot(String name, UUID id);
+
     Optional<TemplateType> findByCode(String code);
 
     List<TemplateType> findAllByOrderByNameAsc();
