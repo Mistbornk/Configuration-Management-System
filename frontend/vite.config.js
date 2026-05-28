@@ -8,5 +8,18 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './tests/setup.js',
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'html', 'lcov', 'json-summary'],
+      reportsDirectory: './coverage',
+      include: ['src/**/*.{js,jsx}'],
+      exclude: [
+        'src/main.jsx',
+        'src/data/**',
+        'src/styles/**',
+        'src/**/index.js',
+        'src/**/*.config.{js,jsx}',
+      ],
+    },
   },
 });

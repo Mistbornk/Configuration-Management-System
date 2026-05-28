@@ -108,6 +108,22 @@
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
                 <version>0.8.12</version>
+                <configuration>
+                    <excludes>
+                        <exclude>com/cloudnative/**/*Application*</exclude>
+                        <exclude>com/cloudnative/**/dto/**</exclude>
+                        <exclude>com/cloudnative/config/**</exclude>
+                        <exclude>com/cloudnative/**/*Repository*</exclude>
+                        <exclude>com/cloudnative/**/*Controller*</exclude>
+                        <exclude>com/cloudnative/**/*Status*</exclude>
+                        <exclude>com/cloudnative/**/*Kind*</exclude>
+                        <exclude>com/cloudnative/**/*Format*</exclude>
+                        <exclude>com/cloudnative/**/UserRole*</exclude>
+                        <exclude>com/cloudnative/**/RestoreTarget*</exclude>
+                        <exclude>com/cloudnative/**/ChangeSessionType*</exclude>
+                        <exclude>com/cloudnative/**/ChangeRequestCommentType*</exclude>
+                    </excludes>
+                </configuration>
                 <executions>
                     <execution>
                         <id>prepare-agent</id>
