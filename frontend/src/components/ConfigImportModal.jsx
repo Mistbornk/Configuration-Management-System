@@ -181,13 +181,14 @@ function FileDropzone({ file, inputRef, onSelect }) {
       <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2">
         1. Source File
       </label>
-      <div
+      <label
+        htmlFor="config-import-source-file"
         onDrop={onDrop}
         onDragOver={(event) => event.preventDefault()}
-        onClick={() => inputRef.current?.click()}
-        className="border-2 border-dashed border-slate-200 rounded-lg p-6 text-center cursor-pointer hover:bg-slate-50 transition-colors"
+        className="block border-2 border-dashed border-slate-200 rounded-lg p-6 text-center cursor-pointer hover:bg-slate-50 transition-colors"
       >
         <input
+          id="config-import-source-file"
           ref={inputRef}
           type="file"
           accept=".yaml,.yml,.properties,.env,text/plain"
@@ -203,7 +204,7 @@ function FileDropzone({ file, inputRef, onSelect }) {
             <p className="text-[11px] text-slate-400 mt-1">Supports .yaml .yml .properties .env</p>
           </>
         )}
-      </div>
+      </label>
     </div>
   );
 }

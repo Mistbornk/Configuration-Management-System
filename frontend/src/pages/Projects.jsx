@@ -1529,7 +1529,7 @@ function getValueAtPath(root, path) {
   if (!root || !path) return '-';
   let current = root;
   for (const segment of parseConfigPath(path)) {
-    current = typeof segment === 'number' ? current?.[segment] : current?.[segment];
+    current = current?.[segment];
     if (current === undefined || current === null) return '-';
   }
   return formatProjectValue(current);

@@ -422,7 +422,9 @@ export default function PrototypeUI() {
   };
 
   const handleChangeSubmit = ({ keyName, from, to, affectedProjects, pinnedScopes }) => {
-    const crId = `CR-${Math.floor(Math.random() * 900) + 200}`;
+    const randomValues = new Uint32Array(1);
+    crypto.getRandomValues(randomValues);
+    const crId = `CR-${(randomValues[0] % 900) + 200}`;
     setImpactKey(null);
     setNotification(
       `${crId} created — ${keyName} will change ${from || '—'} → ${to || '—'} across ${affectedProjects} project${

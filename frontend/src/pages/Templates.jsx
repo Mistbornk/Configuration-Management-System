@@ -1466,11 +1466,20 @@ function getTemplateTypeId(type) {
 }
 
 function slugifyTemplateTypeCode(name) {
-  return String(name ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
+  const normalized = [];
+  let previousUnderscore = false;
+  for (const character of String(name ?? '').trim().toLowerCase()) {
+    if ((character >= 'a' && character <= 'z') || (character >= '0' && character <= '9')) {
+      normalized.push(character);
+      previousUnderscore = false;
+    } else if (!previousUnderscore) {
+      normalized.push('_');
+      previousUnderscore = true;
+    }
+  }
+  while (normalized[0] === '_') normalized.shift();
+  while (normalized.at(-1) === '_') normalized.pop();
+  return normalized.join('');
 }
 
 function uniqueTemplateTypeCode(name, templateTypes) {

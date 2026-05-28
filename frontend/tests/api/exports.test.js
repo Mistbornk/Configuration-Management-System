@@ -56,4 +56,41 @@ describe('exports API', () => {
       }),
     }));
   });
+
+  it('supports object tokens and UTF-8 filenames when downloading exports', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('server.port=8080\n', {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/plain',
+        'Content-Disposition': "attachment; filename*=UTF-8''core%20api.yaml",
+      },
+    }));
+
+    const result = await downloadExport({
+      projectId: 'project-1',
+      scopeId: 'scope-1',
+      format: 'YAML',
+    }, { token: 'token-2' });
+
+    expect(result.filename).toBe('core api.yaml');
+    expect(fetch).toHaveBeenCalledWith('http://localhost:8080/api/exports/download', expect.objectContaining({
+      headers: expect.objectContaining({
+        Authorization: 'Bearer token-2',
+      }),
+    }));
+  });
+
+  it('uses the default export error message for non-JSON failures', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('bad gateway', {
+      status: 502,
+      headers: { 'Content-Type': 'text/plain' },
+    }));
+
+    await expect(downloadExport({
+      projectId: 'project-1',
+      scopeId: 'scope-1',
+      format: 'TOML',
+    }, null)).rejects.toThrow('Export failed with status 502');
+  });
+
 });
