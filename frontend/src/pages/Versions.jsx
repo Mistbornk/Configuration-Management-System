@@ -456,7 +456,9 @@ function Inspector({ session, detailLoading, onNavigate, onClose, onRestore, res
   if (detailLoading && !session) {
     return (
       <>
-        <div
+        <button
+          type="button"
+          aria-label="Close change details"
           onClick={onClose}
           className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-[80]"
         />
@@ -471,7 +473,9 @@ function Inspector({ session, detailLoading, onNavigate, onClose, onRestore, res
 
   return (
     <>
-      <div
+      <button
+        type="button"
+        aria-label="Close change details"
         onClick={onClose}
         className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-[80]"
       />

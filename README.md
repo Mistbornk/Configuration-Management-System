@@ -124,19 +124,24 @@ The clone flow is currently a frontend workflow preview. It can compose and disp
 ```bash
 cd frontend
 npm run test
+npm run test:coverage
 ```
+
+The coverage command writes reports under `frontend/coverage/`, including
+`frontend/coverage/lcov.info` for Sonar scanner input.
 
 ### Backend tests
 
 ```bash
 cd backend
-mvn verify
+mvn clean verify
 ```
 
 This currently:
 
 - runs the regular backend test suite
 - generates a JaCoCo coverage report at `backend/target/site/jacoco/index.html`
+- writes the XML report used by Sonar at `backend/target/site/jacoco/jacoco.xml`
 
 The backend PostgreSQL/Testcontainers integration test is intentionally tagged as `integration` and skipped by default for local runs. To include it:
 
@@ -146,6 +151,20 @@ mvn verify -Dexcluded.test.tags=
 ```
 
 The detailed explanation and Docker-related notes live in [backend/README.md](backend/README.md).
+
+### Sonar scanner
+
+After generating both frontend and backend coverage reports, run the scanner
+from the repository root:
+
+```bash
+npx @sonar/scan
+```
+
+The scanner reads `sonar-project.properties`. Provide server URL and token
+through your local Sonar scanner environment or command-line options; do not
+commit credentials to the repository. For SonarCloud, also provide
+`sonar.organization`; for local SonarQube, provide `sonar.host.url`.
 
 ## Deployment Architecture
 

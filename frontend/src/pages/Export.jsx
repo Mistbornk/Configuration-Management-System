@@ -211,7 +211,7 @@ function ExportContextFields({
 
   return (
     <div>
-      <label className="text-[10px] font-bold text-slate-400 uppercase mb-2 block">1. Selection Context</label>
+      <p className="text-[10px] font-bold text-slate-400 uppercase mb-2 block">1. Selection Context</p>
       <div className="space-y-4">
         <Field
           label="Project"
@@ -262,7 +262,7 @@ function Field({ label, value, options, onChange, placeholder, accent = false })
 function ExportFormatPicker({ format, onChange }) {
   return (
     <div>
-      <label className="text-[10px] font-bold text-slate-400 uppercase mb-2 block">2. Output Format</label>
+      <p className="text-[10px] font-bold text-slate-400 uppercase mb-2 block">2. Output Format</p>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
         {FORMATS.map((option) => (
           <button

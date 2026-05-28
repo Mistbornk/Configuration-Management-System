@@ -60,6 +60,59 @@ class ConfigurationExportServiceTest {
         assertThat(preview.content()).contains("\"password\" : \"********************\"");
     }
 
+
+
+    @Test
+    void defaultsToYamlAndExportsNestedArraysNullsAndTemplateNameFallback() {
+        ProjectCompositionService compositionService = mock(ProjectCompositionService.class);
+        when(compositionService.findScopeConfig(PROJECT_ID, SCOPE_ID)).thenReturn(scopeConfigWithNestedValues());
+
+        ConfigurationExportService exportService = new ConfigurationExportService(compositionService, objectMapper);
+
+        var preview = exportService.preview(new ExportRequest(PROJECT_ID, SCOPE_ID, null));
+
+        assertThat(preview.format()).isEqualTo(ExportFormat.yaml);
+        assertThat(preview.filename()).isEqualTo("core-api-global-default.yaml");
+        assertThat(preview.content()).contains("Multi-Project Configuration Export");
+        assertThat(preview.content()).contains("legacy-template.yaml");
+        assertThat(preview.content()).contains("********************");
+        assertThat(preview.keyCount()).isEqualTo(4);
+        assertThat(preview.overrideCount()).isEqualTo(2);
+    }
+
+    @Test
+    void exportsEnvWithNormalizedKeysAndQuotedUnsafeValues() {
+        ProjectCompositionService compositionService = mock(ProjectCompositionService.class);
+        when(compositionService.findScopeConfig(PROJECT_ID, SCOPE_ID)).thenReturn(scopeConfigWithNestedValues());
+
+        ConfigurationExportService exportService = new ConfigurationExportService(compositionService, objectMapper);
+
+        var preview = exportService.preview(new ExportRequest(PROJECT_ID, SCOPE_ID, ExportFormat.env));
+
+        assertThat(preview.filename()).isEqualTo("core-api-global-default.env");
+        assertThat(preview.content()).contains("LEGACY_TEMPLATE_YAML_FEATURE_FLAGS_0=true");
+        assertThat(preview.content()).contains("LEGACY_TEMPLATE_YAML_MESSAGE=\"hello world\"");
+        assertThat(preview.content()).contains("LEGACY_TEMPLATE_YAML_NULLABLE=");
+    }
+
+    @Test
+    void exportsTomlAndIniSections() {
+        ProjectCompositionService compositionService = mock(ProjectCompositionService.class);
+        when(compositionService.findScopeConfig(PROJECT_ID, SCOPE_ID)).thenReturn(scopeConfigWithNestedValues());
+
+        ConfigurationExportService exportService = new ConfigurationExportService(compositionService, objectMapper);
+
+        var toml = exportService.preview(new ExportRequest(PROJECT_ID, SCOPE_ID, ExportFormat.toml));
+        var ini = exportService.preview(new ExportRequest(PROJECT_ID, SCOPE_ID, ExportFormat.ini));
+
+        assertThat(toml.content()).contains("[legacy-template.yaml]");
+        assertThat(toml.content()).contains("message = \"hello world\"");
+        assertThat(toml.content()).contains("featureFlags = [true, false]");
+        assertThat(ini.content()).contains("[legacy-template.yaml]");
+        assertThat(ini.content()).contains("featureFlags[0]=true");
+        assertThat(ini.content()).contains("nullable=");
+    }
+
     private ProjectScopeConfigResponse scopeConfig() {
         var parsed = objectMapper.createObjectNode();
         parsed.put("serviceName", "order-service");
@@ -117,4 +170,78 @@ class ConfigurationExportServiceTest {
                 ))
         );
     }
+
+    private ProjectScopeConfigResponse scopeConfigWithNestedValues() {
+        var parsed = objectMapper.createObjectNode();
+        parsed.put("message", "hello world");
+        parsed.putNull("nullable");
+        var flags = parsed.putArray("featureFlags");
+        flags.add(true);
+        flags.add(false);
+        var nested = parsed.putObject("nested");
+        nested.put("apiToken", "raw-token");
+
+        return new ProjectScopeConfigResponse(
+                PROJECT_ID,
+                "Core API",
+                "Core API",
+                new ProjectScopeResponse(
+                        SCOPE_ID,
+                        UUID.fromString("55555555-5555-5555-5555-555555555555"),
+                        null,
+                        "Global",
+                        UUID.fromString("66666666-6666-6666-6666-666666666666"),
+                        null,
+                        "Default",
+                        1
+                ),
+                List.of(new ProjectConfigSectionResponse(
+                        TEMPLATE_ID,
+                        "legacy-template.yaml",
+                        null,
+                        ConfigurationFormat.yaml,
+                        ConfigurationStatus.active,
+                        "message: hello world\n",
+                        parsed,
+                        List.of("message", "nullable", "featureFlags[0]", "featureFlags[1]", "nested.apiToken"),
+                        100,
+                        List.of(
+                                new OverrideResponse(
+                                        UUID.fromString("99999999-9999-9999-9999-999999999999"),
+                                        PROJECT_ID,
+                                        SCOPE_ID,
+                                        UUID.randomUUID(),
+                                        "ignored.value",
+                                        objectMapper.getNodeFactory().textNode("ignored"),
+                                        false,
+                                        null,
+                                        LocalDateTime.of(2026, 5, 27, 10, 10)
+                                ),
+                                new OverrideResponse(
+                                        UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+                                        PROJECT_ID,
+                                        SCOPE_ID,
+                                        TEMPLATE_ID,
+                                        "nested.apiToken",
+                                        objectMapper.getNodeFactory().textNode("override-token"),
+                                        false,
+                                        null,
+                                        LocalDateTime.of(2026, 5, 27, 10, 15)
+                                ),
+                                new OverrideResponse(
+                                        UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+                                        PROJECT_ID,
+                                        SCOPE_ID,
+                                        TEMPLATE_ID,
+                                        "deleted.value",
+                                        objectMapper.getNodeFactory().textNode("deleted"),
+                                        true,
+                                        null,
+                                        LocalDateTime.of(2026, 5, 27, 10, 20)
+                                )
+                        )
+                ))
+        );
+    }
+
 }
