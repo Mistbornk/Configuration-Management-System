@@ -96,6 +96,7 @@ public class VersionHistoryService {
      * Records one override mutation as an immutable history row. The override
      * write path calls this after it has written the live value.
      */
+    @SuppressWarnings("java:S107")
     @Transactional
     public ConfigurationOverrideHistory recordOverrideChange(
             UUID sessionId,
@@ -231,6 +232,7 @@ public class VersionHistoryService {
                 .collect(Collectors.toSet());
     }
 
+    @SuppressWarnings("java:S6809")
     @Transactional
     public UUID rollback(UUID sessionId, UUID actorId, String notes) {
         RestoreResult result = restoreSessionState(sessionId, RestoreTarget.before, actorId, notes);

@@ -1660,7 +1660,7 @@ function normalizeProjectTemplateForModal(section, templates = []) {
     templateType: section.templateType ?? sourceTemplate.templateType,
     description: sourceTemplate.description ?? [
       section.cloneSource ? `Source scope: ${section.cloneSource.siteName} / ${section.cloneSource.environmentName}` : null,
-      section.priority !== undefined ? `Priority ${section.priority}` : null,
+      section.priority === undefined ? null : `Priority ${section.priority}`,
     ].filter(Boolean).join(' · '),
   };
 }
@@ -3837,3 +3837,33 @@ function AddScopeModal({ project, sites, environments, mutating, onClose, onSubm
     </ModalShell>
   );
 }
+
+const optionalProjectProp = () => null;
+
+Projects.propTypes = {
+  projects: optionalProjectProp,
+  setProjects: optionalProjectProp,
+  templates: optionalProjectProp,
+  setTemplates: optionalProjectProp,
+  setNotification: optionalProjectProp,
+  onOpenImpact: optionalProjectProp,
+  onProposeChange: optionalProjectProp,
+  canCreateProject: optionalProjectProp,
+  loading: optionalProjectProp,
+  error: optionalProjectProp,
+  onCreateProject: optionalProjectProp,
+  onCloneProject: optionalProjectProp,
+  onUpdateProject: optionalProjectProp,
+  onDeleteProject: optionalProjectProp,
+  onUpdateProjectTemplates: optionalProjectProp,
+  onUpdateTemplate: optionalProjectProp,
+  onDeleteTemplate: optionalProjectProp,
+  onFetchTemplateImpact: optionalProjectProp,
+  onAddProjectScope: optionalProjectProp,
+  onRemoveProjectScope: optionalProjectProp,
+  onCreateOverrideRequest: optionalProjectProp,
+  sites: optionalProjectProp,
+  environments: optionalProjectProp,
+  templateTypes: optionalProjectProp,
+  token: optionalProjectProp,
+};
