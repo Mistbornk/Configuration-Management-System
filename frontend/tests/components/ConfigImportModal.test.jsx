@@ -47,6 +47,38 @@ describe('ConfigImportModal', () => {
     vi.unstubAllGlobals();
   });
 
+
+  it('accepts dropped env files and summarizes long key lists', async () => {
+    vi.stubGlobal('FileReader', FileReaderMock);
+    const file = new File([''], 'bulk.env', { type: 'text/plain' });
+    file.__text = [
+      'ONE=1',
+      'TWO=2',
+      'THREE=3',
+      'FOUR=4',
+      'FIVE=5',
+      'SIX=6',
+      'SEVEN=7',
+    ].join('\n');
+
+    render(
+      <ConfigImportModal
+        scope={{ project: 'Core API', site: 'US-West-12', env: 'Production' }}
+        onSubmit={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    fireEvent.drop(screen.getByText(/Drop a file here/i).closest('label'), {
+      dataTransfer: { files: [file] },
+    });
+
+    expect(await screen.findByText('bulk.env')).toBeInTheDocument();
+    expect(await screen.findByText('ONE')).toBeInTheDocument();
+    expect(await screen.findByText('+1 more')).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
   it('shows an error when no keys are detected', async () => {
     vi.stubGlobal('FileReader', FileReaderMock);
     const file = new File(['# comment only'], 'empty.env', { type: 'text/plain' });

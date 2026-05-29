@@ -24,6 +24,7 @@ import { fetchProjectScopeConfig } from '../api/projects.js';
 import { configRows } from '../data/configs.js';
 import { formatConfigContent, formatParsedContent } from '../lib/formatConfigContent.js';
 import { overridesAtScope } from '../lib/scope.js';
+import { TemplateChangeRequestModal, TemplateDetailModal, TemplateFormModal } from './Templates.jsx';
 import scrollbar from '../styles/scrollbar.module.css';
 
 function inheritedAtScope(project) {
@@ -52,6 +53,9 @@ export function Projects({
   onUpdateProject,
   onDeleteProject,
   onUpdateProjectTemplates,
+  onUpdateTemplate,
+  onDeleteTemplate,
+  onFetchTemplateImpact,
   onAddProjectScope,
   onRemoveProjectScope,
   onCreateOverrideRequest,
@@ -73,6 +77,14 @@ export function Projects({
   const [scopeConfigError, setScopeConfigError] = useState(null);
   const [cloneDraft, setCloneDraft] = useState(null);
   const [viewingTemplate, setViewingTemplate] = useState(null);
+  const [templateActiveTab, setTemplateActiveTab] = useState('definition');
+  const [editingTemplate, setEditingTemplate] = useState(null);
+  const [templateChangeRequestDraft, setTemplateChangeRequestDraft] = useState(null);
+  const [templateActionError, setTemplateActionError] = useState(null);
+  const [deletingTemplateId, setDeletingTemplateId] = useState(null);
+  const [impactByTemplateId, setImpactByTemplateId] = useState({});
+  const [impactLoadingId, setImpactLoadingId] = useState(null);
+  const [impactErrorByTemplateId, setImpactErrorByTemplateId] = useState({});
   const [editingProject, setEditingProject] = useState(null);
   const [deletingProject, setDeletingProject] = useState(null);
   const [editingTemplatesFor, setEditingTemplatesFor] = useState(null);
@@ -102,6 +114,38 @@ export function Projects({
   const selectedScope = factoryScopes.find(
     (item) => item.siteName === selectedSiteName && item.environmentName === selectedEnvName,
   ) ?? null;
+  const selectedProjectTemplate = viewingTemplate
+    ? normalizeProjectTemplateForModal(viewingTemplate, templates)
+    : null;
+
+  useEffect(() => {
+    if (!selectedProjectTemplate?.id || templateActiveTab !== 'impact' || !onFetchTemplateImpact) return;
+    if (impactByTemplateId[selectedProjectTemplate.id]) return;
+
+    let cancelled = false;
+    setImpactLoadingId(selectedProjectTemplate.id);
+    setImpactErrorByTemplateId((current) => ({ ...current, [selectedProjectTemplate.id]: null }));
+
+    onFetchTemplateImpact(selectedProjectTemplate.id, token)
+      .then((impact) => {
+        if (cancelled) return;
+        setImpactByTemplateId((current) => ({ ...current, [selectedProjectTemplate.id]: impact }));
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setImpactErrorByTemplateId((current) => ({
+          ...current,
+          [selectedProjectTemplate.id]: error.message ?? 'Failed to load template impact.',
+        }));
+      })
+      .finally(() => {
+        if (!cancelled) setImpactLoadingId(null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [impactByTemplateId, onFetchTemplateImpact, selectedProjectTemplate?.id, templateActiveTab, token]);
 
   useEffect(() => {
     if (selectedProjectName && !projects.some((project) => project.name === selectedProjectName)) {
@@ -287,6 +331,64 @@ export function Projects({
     setShowClone(false);
   };
 
+  const handleOpenProjectTemplate = (template) => {
+    setViewingTemplate(template);
+    setTemplateActiveTab('definition');
+    setTemplateActionError(null);
+  };
+
+  const handleEditProjectTemplate = () => {
+    if (!selectedProjectTemplate) return;
+    setTemplateActionError(null);
+    setEditingTemplate(selectedProjectTemplate);
+  };
+
+  const handleDeleteProjectTemplate = () => {
+    if (!selectedProjectTemplate || !onDeleteTemplate || deletingTemplateId) return;
+    setTemplateActionError(null);
+    setTemplateChangeRequestDraft({
+      action: 'delete',
+      template: selectedProjectTemplate,
+      payload: null,
+    });
+  };
+
+  const handleSubmitTemplateEdit = async (templateUpdate) => {
+    setTemplateActionError(null);
+    setEditingTemplate(null);
+    setTemplateChangeRequestDraft({
+      action: 'update',
+      template: selectedProjectTemplate,
+      payload: templateUpdate,
+    });
+    return templateUpdate;
+  };
+
+  const submitTemplateChangeRequest = async ({ reason }) => {
+    if (!templateChangeRequestDraft) return null;
+    const { action, template, payload } = templateChangeRequestDraft;
+    setTemplateActionError(null);
+    if (action === 'delete') {
+      setDeletingTemplateId(template.id);
+    }
+
+    try {
+      const result = action === 'delete'
+        ? await onDeleteTemplate(template, reason)
+        : await onUpdateTemplate({ ...payload, reason });
+      setTemplateChangeRequestDraft(null);
+      setViewingTemplate(null);
+      return result;
+    } catch (error) {
+      setTemplateActionError(error.message ?? 'Failed to open template change request.');
+      throw error;
+    } finally {
+      if (action === 'delete') {
+        setDeletingTemplateId(null);
+      }
+    }
+  };
+
   return (
     <div className="space-y-6 relative">
       <SectionHeader
@@ -437,7 +539,7 @@ export function Projects({
               loading={scopeConfigLoading}
               error={scopeConfigError}
               token={token}
-              onViewTemplate={setViewingTemplate}
+              onViewTemplate={handleOpenProjectTemplate}
               canOverride={canCreateProject}
               onCreateOverrideRequest={onCreateOverrideRequest}
             />
@@ -456,10 +558,44 @@ export function Projects({
       </div>
 
       <AnimatePresence>
-        {viewingTemplate ? (
-          <ProjectTemplateViewModal
-            template={viewingTemplate}
+        {selectedProjectTemplate ? (
+          <TemplateDetailModal
+            template={selectedProjectTemplate}
+            projects={projects}
+            activeTab={templateActiveTab}
+            onTabChange={setTemplateActiveTab}
             onClose={() => setViewingTemplate(null)}
+            onEdit={handleEditProjectTemplate}
+            onDelete={handleDeleteProjectTemplate}
+            onOpenImpact={onOpenImpact}
+            onProposeChange={onProposeChange}
+            canManageTemplate={canCreateProject && Boolean(onUpdateTemplate)}
+            actionError={templateActionError}
+            deleting={deletingTemplateId === selectedProjectTemplate.id}
+            exactImpact={impactByTemplateId[selectedProjectTemplate.id]}
+            impactLoading={impactLoadingId === selectedProjectTemplate.id}
+            impactError={impactErrorByTemplateId[selectedProjectTemplate.id]}
+          />
+        ) : null}
+
+        {editingTemplate && canCreateProject && onUpdateTemplate ? (
+          <TemplateFormModal
+            mode="edit"
+            initialTemplate={editingTemplate}
+            onClose={() => {
+              setTemplateActionError(null);
+              setEditingTemplate(null);
+            }}
+            onSubmit={handleSubmitTemplateEdit}
+            templateTypes={templateTypes}
+          />
+        ) : null}
+
+        {templateChangeRequestDraft ? (
+          <TemplateChangeRequestModal
+            draft={templateChangeRequestDraft}
+            onClose={() => setTemplateChangeRequestDraft(null)}
+            onSubmit={submitTemplateChangeRequest}
           />
         ) : null}
 
@@ -1488,6 +1624,47 @@ function parseConfigPath(path) {
     ));
 }
 
+function normalizeProjectTemplateForModal(section, templates = []) {
+  const templateId = section.templateId ?? section.id;
+  const sourceTemplate = templates.find((template) => template.id === templateId) ?? {};
+  const rawKeys = section.keys ?? sourceTemplate.keys ?? (section.keyPaths ?? sourceTemplate.keyPaths ?? []).map((key) => ({
+    key,
+    defaultValue: getValueAtPath(section.parsedContent ?? sourceTemplate.parsedContent, key),
+  }));
+  const keys = rawKeys.map((item) => ({
+    key: item.key,
+    defaultValue: item.effectiveValue ?? item.defaultValue ?? item.baseValue ?? '-',
+    effectiveValue: item.effectiveValue ?? item.defaultValue ?? item.baseValue ?? '-',
+    baseValue: item.baseValue ?? getValueAtPath(section.parsedContent ?? sourceTemplate.parsedContent, item.key),
+    overrideValue: item.overrideValue ?? null,
+    rawOverrideValue: item.rawOverrideValue,
+    overridden: Boolean(item.overridden),
+    overridable: item.overridable ?? true,
+  }));
+
+  return {
+    ...sourceTemplate,
+    ...section,
+    id: templateId,
+    name: section.templateName ?? sourceTemplate.name ?? 'Selected template',
+    templateName: section.templateName ?? sourceTemplate.name,
+    format: section.format ?? sourceTemplate.format,
+    status: section.status ?? sourceTemplate.status ?? 'active',
+    version: section.version ?? sourceTemplate.version ?? 1,
+    updatedAt: section.updatedAt ?? sourceTemplate.updatedAt,
+    rawContent: section.rawContent ?? sourceTemplate.rawContent ?? '',
+    parsedContent: section.parsedContent ?? sourceTemplate.parsedContent ?? {},
+    keyPaths: section.keyPaths ?? sourceTemplate.keyPaths ?? keys.map((item) => item.key),
+    keys,
+    keysCount: keys.length,
+    templateType: section.templateType ?? sourceTemplate.templateType,
+    description: sourceTemplate.description ?? [
+      section.cloneSource ? `Source scope: ${section.cloneSource.siteName} / ${section.cloneSource.environmentName}` : null,
+      section.priority === undefined ? null : `Priority ${section.priority}`,
+    ].filter(Boolean).join(' · '),
+  };
+}
+
 function buildTemplateModalKeys(template) {
   const baseKeys = template.keys ?? (template.keyPaths ?? []).map((key) => ({
     key,
@@ -1529,7 +1706,7 @@ function getValueAtPath(root, path) {
   if (!root || !path) return '-';
   let current = root;
   for (const segment of parseConfigPath(path)) {
-    current = typeof segment === 'number' ? current?.[segment] : current?.[segment];
+    current = current?.[segment];
     if (current === undefined || current === null) return '-';
   }
   return formatProjectValue(current);
@@ -3660,3 +3837,33 @@ function AddScopeModal({ project, sites, environments, mutating, onClose, onSubm
     </ModalShell>
   );
 }
+
+const optionalProjectProp = () => null;
+
+Projects.propTypes = {
+  projects: optionalProjectProp,
+  setProjects: optionalProjectProp,
+  templates: optionalProjectProp,
+  setTemplates: optionalProjectProp,
+  setNotification: optionalProjectProp,
+  onOpenImpact: optionalProjectProp,
+  onProposeChange: optionalProjectProp,
+  canCreateProject: optionalProjectProp,
+  loading: optionalProjectProp,
+  error: optionalProjectProp,
+  onCreateProject: optionalProjectProp,
+  onCloneProject: optionalProjectProp,
+  onUpdateProject: optionalProjectProp,
+  onDeleteProject: optionalProjectProp,
+  onUpdateProjectTemplates: optionalProjectProp,
+  onUpdateTemplate: optionalProjectProp,
+  onDeleteTemplate: optionalProjectProp,
+  onFetchTemplateImpact: optionalProjectProp,
+  onAddProjectScope: optionalProjectProp,
+  onRemoveProjectScope: optionalProjectProp,
+  onCreateOverrideRequest: optionalProjectProp,
+  sites: optionalProjectProp,
+  environments: optionalProjectProp,
+  templateTypes: optionalProjectProp,
+  token: optionalProjectProp,
+};

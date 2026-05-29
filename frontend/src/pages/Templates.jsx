@@ -39,6 +39,9 @@ export function Templates({
   onCreateTemplate,
   onUpdateTemplate,
   onDeleteTemplate,
+  onCreateTemplateType,
+  onUpdateTemplateType,
+  onDeleteTemplateType,
   setNotification,
   onOpenImpact,
   onProposeChange,
@@ -50,6 +53,7 @@ export function Templates({
   const [activeTab, setActiveTab] = useState('definition');
   const [showCreate, setShowCreate] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showManageTypes, setShowManageTypes] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState(null);
   const [applyingTemplate, setApplyingTemplate] = useState(null);
   const [query, setQuery] = useState('');
@@ -144,6 +148,31 @@ export function Templates({
     setSelectedTemplate(created);
     setActiveTab('definition');
     setShowCreate(false);
+  };
+
+  const handleCreateTemplateType = async (payload) => {
+    const created = await onCreateTemplateType(payload);
+    const createdId = getTemplateTypeId(created);
+    if (createdId) {
+      setTypeFilter(createdId);
+    }
+    return created;
+  };
+
+  const handleUpdateTemplateType = async (type, payload) => {
+    const updated = await onUpdateTemplateType(type.id, payload);
+    const updatedId = getTemplateTypeId(updated);
+    if (typeFilter === getTemplateTypeId(type) && updatedId) {
+      setTypeFilter(updatedId);
+    }
+    return updated;
+  };
+
+  const handleDeleteTemplateType = async (type) => {
+    await onDeleteTemplateType(type);
+    if (typeFilter === getTemplateTypeId(type)) {
+      setTypeFilter('all');
+    }
   };
 
   const handleUpdate = async (templateUpdate) => {
@@ -256,14 +285,24 @@ export function Templates({
       />
 
       <Card className="mb-4 overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-100 bg-slate-50">
-          <p className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest">
-            Step 1
-          </p>
-          <h3 className="text-sm font-bold text-slate-900 mt-1">Choose Template Type</h3>
-          <p className="text-xs text-slate-500 mt-1">
-            Each type represents one config component. Pick a type to see the value variants that belong to it.
-          </p>
+        <div className="px-4 py-3 border-b border-slate-100 bg-slate-50 flex items-start justify-between gap-4">
+          <div>
+            <p className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest">
+              Step 1
+            </p>
+            <h3 className="text-sm font-bold text-slate-900 mt-1">Choose Template Type</h3>
+            <p className="text-xs text-slate-500 mt-1">
+              Each type represents one config component. Pick a type to see the value variants that belong to it.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowManageTypes(true)}
+            disabled={!canCreateTemplate || !onCreateTemplateType || !onUpdateTemplateType || !onDeleteTemplateType}
+            className="shrink-0 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+          >
+            <Edit3 size={14} /> Manage Types
+          </button>
         </div>
         <div className="p-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
           <TemplateTypeCard
@@ -421,6 +460,19 @@ export function Templates({
       </AnimatePresence>
 
       <AnimatePresence>
+        {showManageTypes && canCreateTemplate ? (
+          <TemplateTypeManagementModal
+            templateTypes={templateTypes}
+            templates={templates}
+            onClose={() => setShowManageTypes(false)}
+            onCreate={handleCreateTemplateType}
+            onUpdate={handleUpdateTemplateType}
+            onDelete={handleDeleteTemplateType}
+          />
+        ) : null}
+      </AnimatePresence>
+
+      <AnimatePresence>
         {showCreate && canCreateTemplate ? (
           <CreateTemplateModal
             onClose={() => setShowCreate(false)}
@@ -478,6 +530,252 @@ export function Templates({
         ) : null}
       </AnimatePresence>
     </div>
+  );
+}
+
+function TemplateTypeManagementModal({ templateTypes, templates, onClose, onCreate, onUpdate, onDelete }) {
+  const [createDraft, setCreateDraft] = useState({ name: '', description: '' });
+  const [editingId, setEditingId] = useState(null);
+  const [editDraft, setEditDraft] = useState({ name: '', description: '' });
+  const [pendingAction, setPendingAction] = useState('');
+  const [error, setError] = useState('');
+
+  const usageByTypeId = useMemo(() => {
+    const counts = new Map();
+    templates.forEach((template) => {
+      const id = getTemplateTypeId(template.templateType);
+      if (!id) return;
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    });
+    return counts;
+  }, [templates]);
+
+  const updateCreateDraft = (field, value) => {
+    setCreateDraft((current) => ({ ...current, [field]: value }));
+    setError('');
+  };
+
+  const submitCreate = async () => {
+    const payload = {
+      code: uniqueTemplateTypeCode(createDraft.name, templateTypes),
+      name: createDraft.name.trim(),
+      description: createDraft.description.trim(),
+    };
+    if (!payload.name) {
+      setError('Name is required.');
+      return;
+    }
+    if (!payload.code) {
+      setError('Name must contain at least one letter or number.');
+      return;
+    }
+
+    setPendingAction('create');
+    setError('');
+    try {
+      await onCreate(payload);
+      setCreateDraft({ name: '', description: '' });
+    } catch (createError) {
+      setError(createError.message ?? 'Failed to create template type.');
+    } finally {
+      setPendingAction('');
+    }
+  };
+
+  const startEdit = (type) => {
+    setEditingId(type.id);
+    setEditDraft({ name: type.name ?? '', description: type.description ?? '' });
+    setError('');
+  };
+
+  const submitEdit = async (type) => {
+    const payload = {
+      name: editDraft.name.trim(),
+      description: editDraft.description.trim(),
+    };
+    if (!payload.name) {
+      setError('Name is required.');
+      return;
+    }
+
+    setPendingAction(`edit:${type.id}`);
+    setError('');
+    try {
+      await onUpdate(type, payload);
+      setEditingId(null);
+    } catch (updateError) {
+      setError(updateError.message ?? 'Failed to update template type.');
+    } finally {
+      setPendingAction('');
+    }
+  };
+
+  const submitDelete = async (type) => {
+    setPendingAction(`delete:${type.id}`);
+    setError('');
+    try {
+      await onDelete(type);
+    } catch (deleteError) {
+      setError(deleteError.message ?? 'Failed to delete template type.');
+    } finally {
+      setPendingAction('');
+    }
+  };
+
+  return (
+    <>
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={onClose}
+        className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-40"
+      />
+      <motion.div
+        initial={{ opacity: 0, y: 20, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 20, scale: 0.97 }}
+        transition={{ type: 'spring', damping: 28, stiffness: 260 }}
+        className="fixed inset-x-0 top-[6vh] mx-auto w-[min(900px,94vw)] max-h-[88vh] bg-white rounded-2xl shadow-2xl z-50 flex flex-col overflow-hidden"
+      >
+        <div className="px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-4">
+          <div>
+            <h3 className="font-bold text-slate-900">Manage Template Types</h3>
+            <p className="text-xs text-slate-500 mt-1">
+              Create categories, rename descriptions, and delete unused types.
+            </p>
+          </div>
+          <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-md">
+            <X size={18} className="text-slate-400" />
+          </button>
+        </div>
+
+        <div className={`flex-1 overflow-y-auto p-6 space-y-5 ${scrollbar.scrollbar}`}>
+          <section className="rounded-lg border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+            <div>
+              <p className="text-sm font-bold text-slate-900">Create Type</p>
+              <p className="text-xs text-slate-500 mt-1">A stable code is generated once from the name.</p>
+            </div>
+            <input
+              value={createDraft.name}
+              onChange={(event) => updateCreateDraft('name', event.target.value)}
+              placeholder="Type name"
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+            />
+            <textarea
+              value={createDraft.description}
+              onChange={(event) => updateCreateDraft('description', event.target.value)}
+              placeholder="Description"
+              rows={2}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:ring-2 focus:ring-indigo-500/20 focus:outline-none resize-none"
+            />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={submitCreate}
+                disabled={pendingAction === 'create'}
+                className="px-4 py-2 rounded-lg text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2"
+              >
+                <Plus size={14} /> {pendingAction === 'create' ? 'Creating...' : 'Create Type'}
+              </button>
+            </div>
+          </section>
+
+          <section className="rounded-lg border border-slate-200 overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-100 bg-white flex items-center justify-between">
+              <p className="text-sm font-bold text-slate-900">Existing Types</p>
+              <Badge variant="blue">{templateTypes.length} types</Badge>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {templateTypes.length === 0 ? (
+                <p className="px-4 py-8 text-center text-sm text-slate-400">No template types yet.</p>
+              ) : null}
+              {templateTypes.map((type) => {
+                const usageCount = usageByTypeId.get(getTemplateTypeId(type)) ?? 0;
+                const isEditing = editingId === type.id;
+                const deleteDisabled = usageCount > 0 || pendingAction === `delete:${type.id}`;
+                return (
+                  <div key={type.id} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-bold text-slate-900">{type.name}</p>
+                          <Badge variant={usageCount > 0 ? 'green' : 'neutral'}>
+                            {usageCount} template{usageCount === 1 ? '' : 's'}
+                          </Badge>
+                          <span className="text-[11px] font-mono text-slate-400">{type.code}</span>
+                        </div>
+                        <p className="text-xs text-slate-500 mt-1">{type.description || 'No description.'}</p>
+                      </div>
+                      <div className="flex gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => startEdit(type)}
+                          className="p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50"
+                          title="Edit template type"
+                        >
+                          <Edit3 size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => submitDelete(type)}
+                          disabled={deleteDisabled}
+                          className="p-2 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                          title={usageCount > 0 ? 'Cannot delete a type that is used by templates' : 'Delete template type'}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                    {usageCount > 0 ? (
+                      <p className="text-[11px] text-slate-400">Delete is disabled while templates use this type.</p>
+                    ) : null}
+                    {isEditing ? (
+                      <div className="rounded-lg border border-indigo-100 bg-indigo-50/50 p-3 space-y-3">
+                        <input
+                          value={editDraft.name}
+                          onChange={(event) => setEditDraft((current) => ({ ...current, name: event.target.value }))}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                        />
+                        <textarea
+                          value={editDraft.description}
+                          onChange={(event) => setEditDraft((current) => ({ ...current, description: event.target.value }))}
+                          rows={2}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:ring-2 focus:ring-indigo-500/20 focus:outline-none resize-none"
+                        />
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingId(null)}
+                            className="px-3 py-2 rounded-lg text-xs font-bold text-slate-600 hover:bg-white"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => submitEdit(type)}
+                            disabled={pendingAction === `edit:${type.id}`}
+                            className="px-3 py-2 rounded-lg text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-1.5"
+                          >
+                            <Check size={13} /> {pendingAction === `edit:${type.id}` ? 'Saving...' : 'Save'}
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {error ? (
+            <p className="text-xs text-rose-600 bg-rose-50 border border-rose-100 rounded-lg p-3">
+              {error}
+            </p>
+          ) : null}
+        </div>
+      </motion.div>
+    </>
   );
 }
 
@@ -1165,6 +1463,44 @@ function buildTemplateTypeSummaries(templateTypes, templates) {
 function getTemplateTypeId(type) {
   const id = type?.id ?? type?.code ?? type?.name;
   return id == null ? null : String(id);
+}
+
+function slugifyTemplateTypeCode(name) {
+  const normalized = [];
+  let previousUnderscore = false;
+  for (const character of String(name ?? '').trim().toLowerCase()) {
+    if ((character >= 'a' && character <= 'z') || (character >= '0' && character <= '9')) {
+      normalized.push(character);
+      previousUnderscore = false;
+    } else if (!previousUnderscore) {
+      normalized.push('_');
+      previousUnderscore = true;
+    }
+  }
+  while (normalized[0] === '_') normalized.shift();
+  while (normalized.at(-1) === '_') normalized.pop();
+  return normalized.join('');
+}
+
+function uniqueTemplateTypeCode(name, templateTypes) {
+  const baseCode = slugifyTemplateTypeCode(name);
+  if (!baseCode) return '';
+
+  const usedCodes = new Set(
+    templateTypes
+      .map((type) => String(type.code ?? '').toLowerCase())
+      .filter(Boolean),
+  );
+
+  if (!usedCodes.has(baseCode)) return baseCode;
+
+  let suffix = 2;
+  let candidate = `${baseCode}_${suffix}`;
+  while (usedCodes.has(candidate)) {
+    suffix += 1;
+    candidate = `${baseCode}_${suffix}`;
+  }
+  return candidate;
 }
 
 function buildTemplateImpact(projects, template) {

@@ -175,7 +175,20 @@ public class ConfigurationExportService {
     }
 
     private boolean isSensitiveKey(String key) {
-        return key != null && key.matches("(?i).*(secret|password|token|api[-_]?key|private[-_]?key|credential).*");
+        if (key == null) {
+            return false;
+        }
+        String normalized = key.toLowerCase();
+        return normalized.contains("secret")
+                || normalized.contains("password")
+                || normalized.contains("token")
+                || normalized.contains("apikey")
+                || normalized.contains("api_key")
+                || normalized.contains("api-key")
+                || normalized.contains("privatekey")
+                || normalized.contains("private_key")
+                || normalized.contains("private-key")
+                || normalized.contains("credential");
     }
 
     private String serialize(ProjectScopeConfigResponse scopeConfig, JsonNode exportData, ExportFormat format) {
@@ -246,15 +259,30 @@ public class ConfigurationExportService {
         if (!envKey) {
             return key;
         }
-        return key
-                .replaceAll("([a-z0-9])([A-Z])", "$1_$2")
-                .replaceAll("[^A-Za-z0-9]+", "_")
-                .replaceAll("^_+|_+$", "")
-                .toUpperCase();
+        StringBuilder normalized = new StringBuilder();
+        char previous = 0;
+        for (int index = 0; index < key.length(); index++) {
+            char current = key.charAt(index);
+            if (Character.isUpperCase(current) && (Character.isLowerCase(previous) || Character.isDigit(previous))) {
+                normalized.append('_');
+            }
+            normalized.append(Character.isLetterOrDigit(current) ? current : '_');
+            previous = current;
+        }
+        return trim(normalized.toString(), '_').toUpperCase();
     }
 
     private String formatEnvValue(String value) {
-        return value.matches("[A-Za-z0-9_./:-]*") ? value : jsonQuote(value);
+        return value.chars().allMatch(ConfigurationExportService::isSafeEnvValueChar) ? value : jsonQuote(value);
+    }
+
+    private static boolean isSafeEnvValueChar(int character) {
+        return Character.isLetterOrDigit(character)
+                || character == '_'
+                || character == '.'
+                || character == '/'
+                || character == ':'
+                || character == '-';
     }
 
     private String writeToml(JsonNode value) {
@@ -344,11 +372,32 @@ public class ConfigurationExportService {
     }
 
     private String slug(String value) {
-        return String.valueOf(value)
-                .trim()
-                .toLowerCase()
-                .replaceAll("[^a-z0-9]+", "-")
-                .replaceAll("^-+|-+$", "");
+        String lower = String.valueOf(value).trim().toLowerCase();
+        StringBuilder slug = new StringBuilder();
+        boolean previousDash = false;
+        for (int index = 0; index < lower.length(); index++) {
+            char current = lower.charAt(index);
+            if (Character.isLetterOrDigit(current)) {
+                slug.append(current);
+                previousDash = false;
+            } else if (!previousDash) {
+                slug.append('-');
+                previousDash = true;
+            }
+        }
+        return trim(slug.toString(), '-');
+    }
+
+    private String trim(String value, char trimChar) {
+        int start = 0;
+        int end = value.length();
+        while (start < end && value.charAt(start) == trimChar) {
+            start++;
+        }
+        while (end > start && value.charAt(end - 1) == trimChar) {
+            end--;
+        }
+        return value.substring(start, end);
     }
 
     private int countActiveOverrides(ProjectScopeConfigResponse scopeConfig) {

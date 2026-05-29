@@ -37,7 +37,7 @@ export function RoleSelectionForm({ value, onChange, errorMessage }) {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <label className="text-sm font-medium text-slate-700">Role Selections</label>
+        <p className="text-sm font-medium text-slate-700">Role Selections</p>
         <button
           type="button"
           onClick={addRow}
@@ -57,8 +57,9 @@ export function RoleSelectionForm({ value, onChange, errorMessage }) {
           <div key={`${row.role}-${index}`} className="rounded-lg border border-slate-200 p-3 space-y-3 bg-slate-50/70">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-600">Role</label>
+                  <label htmlFor={`role-selection-${index}-role`} className="text-xs font-medium text-slate-600">Role</label>
                   <select
+                    id={`role-selection-${index}-role`}
                     value={row.role}
                     onChange={(event) => updateRow(index, { role: event.target.value })}
                     className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm bg-white"
@@ -72,8 +73,9 @@ export function RoleSelectionForm({ value, onChange, errorMessage }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-600">Project ID (optional)</label>
+                  <label htmlFor={`role-selection-${index}-project`} className="text-xs font-medium text-slate-600">Project ID (optional)</label>
                   <input
+                    id={`role-selection-${index}-project`}
                     type="text"
                     value={row.projectId}
                     placeholder="Leave blank to apply this role to all projects"
@@ -83,8 +85,9 @@ export function RoleSelectionForm({ value, onChange, errorMessage }) {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-600">Scope ID (optional)</label>
+                  <label htmlFor={`role-selection-${index}-scope`} className="text-xs font-medium text-slate-600">Scope ID (optional)</label>
                   <input
+                    id={`role-selection-${index}-scope`}
                     type="text"
                     value={row.scopeId}
                     placeholder="Leave blank to apply this role to all scopes"

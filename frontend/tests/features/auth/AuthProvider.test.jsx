@@ -88,8 +88,10 @@ describe('AuthProvider', () => {
       </AuthProvider>,
     );
 
-    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('authenticated'));
-    expect(screen.getByTestId('user')).toHaveTextContent('alice');
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('authenticated');
+      expect(screen.getByTestId('user')).toHaveTextContent('alice');
+    });
 
     const stored = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY));
     expect(stored.token).toBe('seed-token');
@@ -136,8 +138,10 @@ describe('AuthProvider', () => {
 
     fireEvent.click(await screen.findByText('login'));
 
-    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('authenticated'));
-    expect(screen.getByTestId('user')).toHaveTextContent('alice');
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('authenticated');
+      expect(screen.getByTestId('user')).toHaveTextContent('alice');
+    });
     expect(JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY)).token).toBe('token-alice');
     expect(JSON.parse(localStorage.getItem(SAVED_SESSIONS_KEY))).toHaveLength(1);
   });
@@ -157,7 +161,10 @@ describe('AuthProvider', () => {
       </AuthProvider>,
     );
 
-    await screen.findByTestId('status');
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('authenticated');
+      expect(screen.getByTestId('user')).toHaveTextContent('alice');
+    });
     fireEvent.click(screen.getByText('update-roles'));
 
     await waitFor(() => {
@@ -218,7 +225,10 @@ describe('AuthProvider', () => {
     );
 
     fireEvent.click(await screen.findByText('login'));
-    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('authenticated'));
+    await waitFor(() => {
+      expect(screen.getByTestId('status')).toHaveTextContent('authenticated');
+      expect(screen.getByTestId('user')).toHaveTextContent('alice');
+    });
 
     fireEvent.click(screen.getByText('logout'));
 

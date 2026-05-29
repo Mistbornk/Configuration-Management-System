@@ -7,9 +7,12 @@ import { useAutoDismiss } from './hooks/useAutoDismiss.js';
 import { fetchConfigurations } from './api/configurations.js';
 import {
   createTemplate,
+  createTemplateType,
+  deleteTemplateType,
   fetchTemplateImpact,
   fetchTemplateTypes,
   fetchTemplates,
+  updateTemplateType,
 } from './api/templates.js';
 import { createChangeRequest } from './api/changeRequests.js';
 import {
@@ -243,6 +246,28 @@ export default function PrototypeUI() {
     return created;
   };
 
+  const handleCreateTemplateType = async (payload) => {
+    const created = await createTemplateType(payload, token);
+    setTemplateTypes((current) => [...current, created].sort((left, right) => left.name.localeCompare(right.name)));
+    setNotification(`Template type "${created.name}" created.`);
+    return created;
+  };
+
+  const handleUpdateTemplateType = async (id, payload) => {
+    const updated = await updateTemplateType(id, payload, token);
+    setTemplateTypes((current) => current
+      .map((type) => (type.id === updated.id ? updated : type))
+      .sort((left, right) => left.name.localeCompare(right.name)));
+    setNotification(`Template type "${updated.name}" updated.`);
+    return updated;
+  };
+
+  const handleDeleteTemplateType = async (templateType) => {
+    await deleteTemplateType(templateType.id, token);
+    setTemplateTypes((current) => current.filter((type) => type.id !== templateType.id));
+    setNotification(`Template type "${templateType.name}" deleted.`);
+  };
+
   const handleUpdateTemplate = async (payload) => {
     const changeRequest = await createChangeRequest(
       {
@@ -397,7 +422,9 @@ export default function PrototypeUI() {
   };
 
   const handleChangeSubmit = ({ keyName, from, to, affectedProjects, pinnedScopes }) => {
-    const crId = `CR-${Math.floor(Math.random() * 900) + 200}`;
+    const randomValues = new Uint32Array(1);
+    crypto.getRandomValues(randomValues);
+    const crId = `CR-${(randomValues[0] % 900) + 200}`;
     setImpactKey(null);
     setNotification(
       `${crId} created — ${keyName} will change ${from || '—'} → ${to || '—'} across ${affectedProjects} project${
@@ -451,6 +478,9 @@ export default function PrototypeUI() {
                 onCreateTemplate={handleCreateTemplate}
                 onUpdateTemplate={handleUpdateTemplate}
                 onDeleteTemplate={handleDeleteTemplate}
+                onCreateTemplateType={handleCreateTemplateType}
+                onUpdateTemplateType={handleUpdateTemplateType}
+                onDeleteTemplateType={handleDeleteTemplateType}
                 onCreateProject={handleCreateProject}
                 onCloneProject={handleCloneProject}
                 onUpdateProject={handleUpdateProject}
@@ -520,6 +550,9 @@ function PageRouter({
   onCreateTemplate,
   onUpdateTemplate,
   onDeleteTemplate,
+  onCreateTemplateType,
+  onUpdateTemplateType,
+  onDeleteTemplateType,
   onCreateProject,
   onCloneProject,
   onUpdateProject,
@@ -579,6 +612,9 @@ function PageRouter({
           onCreateTemplate={onCreateTemplate}
           onUpdateTemplate={onUpdateTemplate}
           onDeleteTemplate={onDeleteTemplate}
+          onCreateTemplateType={onCreateTemplateType}
+          onUpdateTemplateType={onUpdateTemplateType}
+          onDeleteTemplateType={onDeleteTemplateType}
           templateTypes={templateTypes}
           templateTypesError={templateTypesError}
           projects={projects}
@@ -609,6 +645,9 @@ function PageRouter({
           onUpdateProject={onUpdateProject}
           onDeleteProject={onDeleteProject}
           onUpdateProjectTemplates={onUpdateProjectTemplates}
+          onUpdateTemplate={onUpdateTemplate}
+          onDeleteTemplate={onDeleteTemplate}
+          onFetchTemplateImpact={fetchTemplateImpact}
           onAddProjectScope={onAddProjectScope}
           onRemoveProjectScope={onRemoveProjectScope}
           onCreateOverrideRequest={onCreateOverrideRequest}

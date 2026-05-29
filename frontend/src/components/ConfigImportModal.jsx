@@ -143,9 +143,9 @@ export function ConfigImportModal({ scope, onSubmit, onClose }) {
 function ScopeDisplay({ scope }) {
   return (
     <div className="rounded-lg border border-indigo-100 bg-indigo-50/40 p-3">
-      <label className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest block mb-2">
+      <p className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest block mb-2">
         Target Scope
-      </label>
+      </p>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="inline-flex items-center gap-1.5 text-slate-700">
           <FolderTree size={13} className="text-slate-400" /> {scope.project}
@@ -178,16 +178,17 @@ function FileDropzone({ file, inputRef, onSelect }) {
   };
   return (
     <div>
-      <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2">
+      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2">
         1. Source File
-      </label>
-      <div
+      </p>
+      <label
+        htmlFor="config-import-source-file"
         onDrop={onDrop}
         onDragOver={(event) => event.preventDefault()}
-        onClick={() => inputRef.current?.click()}
-        className="border-2 border-dashed border-slate-200 rounded-lg p-6 text-center cursor-pointer hover:bg-slate-50 transition-colors"
+        className="block border-2 border-dashed border-slate-200 rounded-lg p-6 text-center cursor-pointer hover:bg-slate-50 transition-colors"
       >
         <input
+          id="config-import-source-file"
           ref={inputRef}
           type="file"
           accept=".yaml,.yml,.properties,.env,text/plain"
@@ -203,7 +204,7 @@ function FileDropzone({ file, inputRef, onSelect }) {
             <p className="text-[11px] text-slate-400 mt-1">Supports .yaml .yml .properties .env</p>
           </>
         )}
-      </div>
+      </label>
     </div>
   );
 }
@@ -211,9 +212,9 @@ function FileDropzone({ file, inputRef, onSelect }) {
 function FormatPicker({ format, onChange, disabled }) {
   return (
     <div>
-      <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2">
+      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-2">
         2. Format
-      </label>
+      </p>
       <div className="grid grid-cols-3 gap-2">
         {FORMATS.map((option) => (
           <button
@@ -249,9 +250,9 @@ function PreviewPanel({ file, keys, error }) {
   return (
     <div>
       <div className="flex items-center justify-between mb-2">
-        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
           3. Detected Keys
-        </label>
+        </p>
         <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">
           {keys.length} total
         </span>

@@ -9,3 +9,5 @@
 !/.nvmrc
 .vscode/
 *.DS_Store
+local_docs/
+.scannerwork/

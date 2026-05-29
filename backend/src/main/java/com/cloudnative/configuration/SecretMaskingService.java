@@ -13,15 +13,10 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 @Component
 public class SecretMaskingService {
     public static final String MASK = "********************";
-
-    private static final Pattern SENSITIVE_KEY_PATTERN = Pattern.compile(
-            "(?i).*(secret|password|token|api[-_]?key|private[-_]?key|credential).*"
-    );
 
     private final ObjectMapper jsonMapper;
     private final ObjectMapper yamlMapper;
@@ -81,7 +76,20 @@ public class SecretMaskingService {
     }
 
     public boolean isSensitiveKey(String key) {
-        return key != null && SENSITIVE_KEY_PATTERN.matcher(key).matches();
+        if (key == null) {
+            return false;
+        }
+        String normalized = key.toLowerCase();
+        return normalized.contains("secret")
+                || normalized.contains("password")
+                || normalized.contains("token")
+                || normalized.contains("apikey")
+                || normalized.contains("api_key")
+                || normalized.contains("api-key")
+                || normalized.contains("privatekey")
+                || normalized.contains("private_key")
+                || normalized.contains("private-key")
+                || normalized.contains("credential");
     }
 
     private String toProperties(JsonNode value) {

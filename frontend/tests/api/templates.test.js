@@ -7,8 +7,12 @@ vi.mock('../../src/lib/httpClient.js', () => ({
 import { httpRequest } from '../../src/lib/httpClient.js';
 import {
   createTemplate,
+  createTemplateType,
+  deleteTemplateType,
+  fetchTemplateTypes,
   fetchTemplates,
   normalizeTemplate,
+  updateTemplateType,
 } from '../../src/api/templates.js';
 
 describe('templates api', () => {
@@ -79,6 +83,45 @@ describe('templates api', () => {
     expect(created.keys).toEqual([
       { key: 'cache.ttl', defaultValue: '60s', overridable: true },
     ]);
+  });
+
+  it('manages template type API requests', async () => {
+    httpRequest
+      .mockResolvedValueOnce([{ id: 'type-db', code: 'db', name: 'DB' }])
+      .mockResolvedValueOnce({ id: 'type-cache', code: 'cache', name: 'Cache' })
+      .mockResolvedValueOnce({ id: 'type-cache', code: 'cache', name: 'Cache Config' })
+      .mockResolvedValueOnce(undefined);
+
+    await expect(fetchTemplateTypes('token-3')).resolves.toEqual([
+      { id: 'type-db', code: 'db', name: 'DB' },
+    ]);
+    await expect(createTemplateType({ code: 'cache', name: 'Cache', description: 'Cache settings' }, 'token-4'))
+      .resolves.toMatchObject({ id: 'type-cache' });
+    await expect(updateTemplateType('type-cache', { name: 'Cache Config', description: '' }, 'token-5'))
+      .resolves.toMatchObject({ name: 'Cache Config' });
+    await deleteTemplateType('type-cache', 'token-6');
+
+    expect(httpRequest).toHaveBeenNthCalledWith(1, '/api/template-types', {
+      method: 'GET',
+      token: 'token-3',
+      headers: { Accept: 'application/json' },
+    });
+    expect(httpRequest).toHaveBeenNthCalledWith(2, '/api/template-types', {
+      method: 'POST',
+      token: 'token-4',
+      headers: { Accept: 'application/json' },
+      body: { code: 'cache', name: 'Cache', description: 'Cache settings' },
+    });
+    expect(httpRequest).toHaveBeenNthCalledWith(3, '/api/template-types/type-cache', {
+      method: 'PUT',
+      token: 'token-5',
+      headers: { Accept: 'application/json' },
+      body: { name: 'Cache Config', description: '' },
+    });
+    expect(httpRequest).toHaveBeenNthCalledWith(4, '/api/template-types/type-cache', {
+      method: 'DELETE',
+      token: 'token-6',
+    });
   });
 
   it('normalizeTemplate handles null parsed content safely', () => {

@@ -119,11 +119,14 @@ class ProjectCompositionServiceTest {
         when(configurationRepository.findAllById(List.of(DB_TEMPLATE_ID, DB_TEMPLATE_VARIANT_ID)))
                 .thenReturn(List.of(dbTemplate, dbVariant));
 
-        assertThatThrownBy(() -> service().create(new ProjectCreateRequest(
+        ProjectCompositionService service = service();
+        ProjectCreateRequest request = new ProjectCreateRequest(
                 "core-api",
                 "Core API",
                 List.of(DB_TEMPLATE_ID, DB_TEMPLATE_VARIANT_ID)
-        )))
+        );
+
+        assertThatThrownBy(() -> service.create(request))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("only one template per template type");
     }
