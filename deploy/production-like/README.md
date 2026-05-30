@@ -17,6 +17,12 @@ It uses common production building blocks without requiring Kubernetes:
 - Spring Boot backend containers
 - PostgreSQL as the source-of-truth database
 - Docker Compose health checks
+- Spring Boot Actuator readiness and Prometheus metrics
+- Prometheus scraping backend, PostgreSQL, container, and Nginx metrics
+- Grafana dashboard provisioning for local monitoring evidence
+- PostgreSQL exporter for database-level metrics
+- cAdvisor for container CPU/memory metrics
+- Nginx Prometheus exporter for reverse proxy metrics
 - same-origin frontend API calls through `/api/*`
 
 ## Start
@@ -25,17 +31,49 @@ It uses common production building blocks without requiring Kubernetes:
 docker compose -f deploy/production-like/compose.yml up --build --scale backend=2
 ```
 
+If the host still uses the legacy Compose binary, run the same command as:
+
+```bash
+docker-compose -f deploy/production-like/compose.yml up --build --scale backend=2
+```
+
 Open:
 
 ```text
-http://127.0.0.1:8090
+Application: http://127.0.0.1:8090
+Prometheus:  http://127.0.0.1:9090
+Grafana:     http://127.0.0.1:3001
 ```
 
-Check the backend health endpoint through the reverse proxy:
+Grafana local credentials:
+
+```text
+username: admin
+password: admin
+```
+
+Check the backend health endpoints:
 
 ```bash
 curl http://127.0.0.1:8090/api/health
+docker compose -f deploy/production-like/compose.yml exec backend \
+  wget -qO- http://127.0.0.1:8080/actuator/health/readiness
 ```
+
+Check Prometheus metrics from inside the backend container:
+
+```bash
+docker compose -f deploy/production-like/compose.yml exec backend \
+  wget -qO- http://127.0.0.1:8080/actuator/prometheus | head
+```
+
+Prometheus target verification:
+
+```text
+http://127.0.0.1:9090/targets
+```
+
+The `cloud-native-backend`, `cloud-native-postgres`, `cloud-native-containers`, and `cloud-native-nginx` targets should be `UP`.
 
 ## Stop
 
@@ -43,6 +81,12 @@ Keep database data:
 
 ```bash
 docker compose -f deploy/production-like/compose.yml down
+```
+
+Legacy Compose fallback:
+
+```bash
+docker-compose -f deploy/production-like/compose.yml down
 ```
 
 Reset database data:
@@ -100,3 +144,15 @@ Before using this pattern outside local/demo environments:
 - restrict `CORS_ALLOWED_ORIGINS` to the real frontend domain
 - add centralized logs and uptime monitoring
 
+
+## Monitoring Story
+
+This stack provides the minimum concrete monitoring evidence for the final report:
+
+- Actuator readiness checks include the database dependency through the `db` health contributor.
+- Prometheus scrapes `/actuator/prometheus` from the backend service.
+- Prometheus also scrapes PostgreSQL exporter, cAdvisor, and Nginx exporter.
+- Grafana auto-loads a `Cloud Native Backend Overview` dashboard.
+- The dashboard shows backend availability, request rate, error rate, average latency, JVM memory, process CPU, HikariCP connection pool, PostgreSQL connections/transactions, container CPU/memory, and Nginx connection/request metrics.
+
+This is intentionally a local production-like monitoring setup. It demonstrates observability and dependency-aware readiness without claiming full cloud failover, alert routing, or multi-region disaster recovery.
