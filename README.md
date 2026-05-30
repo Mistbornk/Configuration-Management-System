@@ -1,5 +1,13 @@
 # Cloud Native Configuration Management
 
+![Frontend](https://img.shields.io/badge/frontend-React%20%2B%20Vite-61DAFB)
+![Backend](https://img.shields.io/badge/backend-Spring%20Boot-6DB33F)
+![Database](https://img.shields.io/badge/database-PostgreSQL-4169E1)
+![SonarQube](https://img.shields.io/badge/SonarQube-quality%20gate%20passed-brightgreen)
+![Coverage](https://img.shields.io/badge/coverage-80%25%2B-brightgreen)
+![Monitoring](https://img.shields.io/badge/monitoring-GCP%20%2B%20Grafana-orange)
+![License](https://img.shields.io/badge/license-MIT-blue)
+
 Cloud Native Configuration Management is a full-stack configuration governance workspace for project, factory, environment, template, override, export, and change-history workflows.
 
 The repository is organized as a single workspace with a React frontend, a Spring Boot backend, PostgreSQL persistence, automated tests, coverage reports, and SonarQube quality analysis.
@@ -301,3 +309,7 @@ The CI workflow currently covers:
 - frontend dependency install, tests, and build;
 - backend Maven tests;
 - fast feedback for pull requests and branch updates.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
