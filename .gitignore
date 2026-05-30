@@ -11,3 +11,6 @@
 *.DS_Store
 local_docs/
 .scannerwork/
+.env
+.env.*
+!.env.example
