@@ -41,7 +41,6 @@ Core capabilities:
 ├── frontend/                Vite React UI, Vitest tests, frontend coverage
 ├── deploy/                  Nginx and Docker Compose deployment references
 ├── docs/                    Shared project documentation
-├── local_docs/              Local notes and presentation-only artifacts
 ├── sonar-project.properties Root aggregate SonarQube scan configuration
 └── README.md                Main project guide
 ```
