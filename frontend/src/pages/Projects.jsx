@@ -4,15 +4,12 @@ import {
   AlertTriangle,
   Check,
   ChevronRight,
-  Database,
   Edit3,
   FolderTree,
   Layers,
-  Lock,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  Radar,
   Save,
   Search,
   Sparkles,
@@ -21,19 +18,9 @@ import {
 } from 'lucide-react';
 import { Badge, Card, SectionHeader } from '../components/ui/index.js';
 import { fetchProjectScopeConfig } from '../api/projects.js';
-import { configRows } from '../data/configs.js';
 import { formatConfigContent, formatParsedContent } from '../lib/formatConfigContent.js';
-import { overridesAtScope } from '../lib/scope.js';
 import { TemplateChangeRequestModal, TemplateDetailModal, TemplateFormModal } from './Templates.jsx';
 import scrollbar from '../styles/scrollbar.module.css';
-
-function inheritedAtScope(project) {
-  const keys = new Set();
-  configRows.forEach((c) => {
-    if (project.templates.includes(c.template)) keys.add(c.key);
-  });
-  return Array.from(keys);
-}
 
 const DEFAULT_ENVIRONMENTS = ['Development', 'Staging', 'Production'];
 
@@ -2570,19 +2557,6 @@ function CloneOption({ active, title, description, onClick }) {
   );
 }
 
-function ProjectCodePanel({ title, content, dark = false }) {
-  return (
-    <div className={`font-mono text-xs overflow-x-auto ${dark ? 'bg-slate-950 text-slate-100' : 'bg-white text-slate-700 xl:border-l border-slate-100'}`}>
-      <div className={`px-3 py-2 text-[10px] font-bold uppercase tracking-widest border-b ${
-        dark ? 'text-slate-400 border-slate-800 bg-slate-900' : 'text-slate-400 border-slate-100 bg-slate-50'
-      }`}>
-        {title}
-      </div>
-      <pre className="p-4 whitespace-pre-wrap break-words leading-relaxed">{content}</pre>
-    </div>
-  );
-}
-
 function sortEnvironmentNames(values) {
   const order = new Map([
     ['Development', 0],
@@ -2656,272 +2630,6 @@ function scopeDiffLabel(tone) {
   if (tone === 'leftOnly') return 'base only';
   if (tone === 'rightOnly') return 'compare only';
   return tone;
-}
-
-function ScopeMatrix({ project, onPick }) {
-  const { sites, environments } = project;
-  const hasScope = sites.length > 0 && environments.length > 0;
-
-  return (
-    <Card className="overflow-hidden">
-      <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-        <div>
-          <h3 className="font-bold text-slate-900">Scope Matrix</h3>
-          <p className="text-xs text-slate-500 mt-1">
-            Click a <b>site × environment</b> cell to drill into that scope.
-          </p>
-        </div>
-        <Badge variant="neutral">
-          {sites.length} sites × {environments.length} envs
-        </Badge>
-      </div>
-
-      {!hasScope ? (
-        <p className="px-6 py-10 text-center text-xs text-slate-400">
-          This project has no sites or environments yet.
-        </p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm border-collapse">
-            <thead>
-              <tr>
-                <th className="sticky left-0 bg-white z-10 px-4 py-3 text-left text-[10px] font-bold text-slate-400 uppercase tracking-widest border-b border-slate-100">
-                  Site
-                </th>
-                {environments.map((env) => (
-                  <th
-                    key={env}
-                    className="px-4 py-3 text-left text-[10px] font-bold text-slate-400 uppercase tracking-widest border-b border-slate-100"
-                  >
-                    {env}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {sites.map((site) => (
-                <tr key={site} className="group">
-                  <td className="sticky left-0 bg-white group-hover:bg-slate-50 z-10 px-4 py-3 font-semibold text-slate-800 border-b border-slate-50 flex items-center gap-2">
-                    <Database size={14} className="text-indigo-500" />
-                    {site}
-                  </td>
-                  {environments.map((env) => {
-                    const count = overridesAtScope(project, site, env).length;
-                    const heat =
-                      count === 0
-                        ? 'bg-white hover:bg-slate-50 text-slate-400'
-                        : count === 1
-                        ? 'bg-amber-50 hover:bg-amber-100 text-amber-800'
-                        : 'bg-rose-50 hover:bg-rose-100 text-rose-800';
-                    return (
-                      <td key={env} className="border-b border-slate-50 p-0">
-                        <button
-                          onClick={() => onPick(site, env)}
-                          className={`w-full h-full px-4 py-3 text-left cursor-pointer transition-colors ${heat}`}
-                        >
-                          {count === 0 ? (
-                            <span className="text-xs">Inherit</span>
-                          ) : (
-                            <span className="flex items-center gap-2">
-                              <span className="text-base font-bold">{count}</span>
-                              <span className="text-[11px] font-medium">
-                                override{count === 1 ? '' : 's'}
-                              </span>
-                            </span>
-                          )}
-                        </button>
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/40 flex items-center gap-4 text-[11px] text-slate-500">
-        <LegendSwatch className="bg-white border border-slate-200" label="Inherit" />
-        <LegendSwatch className="bg-amber-50 border border-amber-100" label="1 override" />
-        <LegendSwatch className="bg-rose-50 border border-rose-100" label="2+ overrides" />
-      </div>
-    </Card>
-  );
-}
-
-function LegendSwatch({ className, label }) {
-  return (
-    <span className="flex items-center gap-1.5">
-      <span className={`w-3 h-3 rounded ${className}`} />
-      {label}
-    </span>
-  );
-}
-
-function ScopeDetailDrawer({ project, site, env, onClose, onOpenImpact, onProposeChange }) {
-  const overrideKeys = overridesAtScope(project, site, env);
-  const inheritedKeys = inheritedAtScope(project).filter((k) => !overrideKeys.includes(k));
-
-  return (
-    <>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={onClose}
-        className="fixed inset-0 bg-slate-900/20 backdrop-blur-[2px] z-40"
-      />
-      <motion.div
-        initial={{ x: '100%' }}
-        animate={{ x: 0 }}
-        exit={{ x: '100%' }}
-        transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-        className={`fixed right-0 top-0 bottom-0 w-[min(560px,92vw)] bg-white shadow-2xl border-l border-slate-200 z-50 flex flex-col overflow-hidden ${scrollbar.scrollbar}`}
-      >
-        <div className="p-6 border-b border-slate-100">
-          <div className="flex items-start justify-between">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2">
-                <FolderTree size={11} />
-                <span>{project.name}</span>
-                <ChevronRight size={10} className="text-slate-300" />
-                <Database size={11} />
-                <span>{site}</span>
-                <ChevronRight size={10} className="text-slate-300" />
-                <Layers size={11} />
-                <span className={env === 'Production' ? 'text-emerald-600' : ''}>{env}</span>
-              </div>
-              <h3 className="font-bold text-lg text-slate-900">
-                {site} / {env}
-              </h3>
-              <p className="text-xs text-slate-500 mt-1">
-                {overrideKeys.length} override{overrideKeys.length === 1 ? '' : 's'} at this scope ·{' '}
-                {inheritedKeys.length} inherited
-              </p>
-            </div>
-            <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-md shrink-0">
-              <X size={18} className="text-slate-400" />
-            </button>
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          <section>
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                Overrides defined here
-              </p>
-              <button className="text-[11px] font-semibold text-indigo-600 hover:underline flex items-center gap-1">
-                <Plus size={12} /> Add override
-              </button>
-            </div>
-            {overrideKeys.length === 0 ? (
-              <div className="p-4 rounded-lg border border-dashed border-slate-200 text-center">
-                <p className="text-xs text-slate-400">
-                  No overrides at this scope. Everything below inherits from templates or project defaults.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {overrideKeys.map((key) => {
-                  const cfg = configRows.find((c) => c.key === key);
-                  return (
-                    <div
-                      key={key}
-                      className="p-3 rounded-lg border border-amber-100 bg-amber-50/50 flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-mono font-semibold text-slate-900 truncate flex items-center gap-2">
-                          {key}
-                          {cfg?.badges?.includes('Secret') ? (
-                            <Lock size={11} className="text-slate-400" />
-                          ) : null}
-                        </p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          {cfg?.description ?? 'Scope-specific override.'}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          onClick={() => onOpenImpact?.(key)}
-                          title="Who else uses this key?"
-                          className="p-1.5 rounded-md text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 transition-colors"
-                        >
-                          <Radar size={13} />
-                        </button>
-                        <button
-                          onClick={() => onProposeChange?.(key)}
-                          title="Propose a value change"
-                          className="p-1.5 rounded-md text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 transition-colors"
-                        >
-                          <Edit3 size={13} />
-                        </button>
-                        <Badge variant="orange">Override</Badge>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          <section>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-3">
-              Inherited from templates and project defaults
-            </p>
-            {inheritedKeys.length === 0 ? (
-              <p className="text-xs text-slate-400 p-3">No template-inherited keys yet.</p>
-            ) : (
-              <div className="space-y-1.5">
-                {inheritedKeys.map((key) => {
-                  const cfg = configRows.find((c) => c.key === key);
-                  return (
-                    <div
-                      key={key}
-                      className="p-2.5 rounded-md border border-slate-100 flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-mono font-semibold text-slate-800 truncate">{key}</p>
-                        {cfg?.template ? (
-                          <p className="text-[10px] text-slate-400 mt-0.5">via {cfg.template}</p>
-                        ) : null}
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          onClick={() => onOpenImpact?.(key)}
-                          title="Who else uses this key?"
-                          className="p-1 rounded-md text-slate-300 hover:bg-indigo-50 hover:text-indigo-600 transition-colors"
-                        >
-                          <Radar size={12} />
-                        </button>
-                        <button
-                          onClick={() => onProposeChange?.(key)}
-                          title="Propose a value change"
-                          className="p-1 rounded-md text-slate-300 hover:bg-indigo-50 hover:text-indigo-600 transition-colors"
-                        >
-                          <Edit3 size={12} />
-                        </button>
-                        <span className="text-[10px] font-semibold text-slate-400">Inherit</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        </div>
-
-        <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/40 flex items-center justify-between">
-          <p className="text-[11px] text-slate-500">
-            Changes at this scope affect only <b>{site}</b> · <b>{env}</b>.
-          </p>
-          <button className="px-3 py-1.5 rounded-md text-xs font-bold bg-slate-900 text-white hover:bg-slate-800 flex items-center gap-1">
-            <Plus size={12} /> Add override
-          </button>
-        </div>
-      </motion.div>
-    </>
-  );
 }
 
 function CreateProjectModal({ templates, existingProjects, templateTypes, onClose, onCreate }) {

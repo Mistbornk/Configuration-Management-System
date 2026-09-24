@@ -3,9 +3,7 @@
 ![Frontend](https://img.shields.io/badge/frontend-React%20%2B%20Vite-61DAFB)
 ![Backend](https://img.shields.io/badge/backend-Spring%20Boot-6DB33F)
 ![Database](https://img.shields.io/badge/database-PostgreSQL-4169E1)
-![SonarQube](https://img.shields.io/badge/SonarQube-quality%20gate%20passed-brightgreen)
-![Coverage](https://img.shields.io/badge/coverage-80%25%2B-brightgreen)
-![Monitoring](https://img.shields.io/badge/monitoring-GCP%20%2B%20Grafana-orange)
+![Monitoring](https://img.shields.io/badge/monitoring-Prometheus%20%2B%20Grafana-orange)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
 Cloud Native Configuration Management is a full-stack configuration governance workspace for project, factory, environment, template, override, export, and change-history workflows.
@@ -55,27 +53,48 @@ Important entry points:
 
 ## Architecture
 
-Local development runs three main services:
+The backend is a modular monolith: `identity`, `configuration`, `project`,
+`changerequest`, `versioning`, and `exporting` run in one Spring Boot application
+and share one PostgreSQL database. Spring Data JPA handles persistence; Flyway
+owns schema migrations. Exports and change requests are processed in the API
+process. There is no Redis client, message broker integration, or background worker.
+
+Local development runs Vite, Spring Boot, and PostgreSQL:
 
 ```text
-Browser
-  -> Vite dev server / frontend static build
-  -> Spring Boot backend API
-  -> PostgreSQL database
+Browser -> Vite :5173 (React assets)
+Browser -> Spring Boot :8080 (/api/*) -> PostgreSQL :5432
 ```
 
-The production-oriented deployment model is stateless at the backend layer:
+The browser calls `http://localhost:8080` directly in development; Vite does not
+proxy API requests. The backend allows the local frontend origins through CORS.
+`VITE_API_BASE_URL` overrides the API origin at frontend startup/build time.
+
+The React entrypoint is `main.jsx` -> `App.jsx` -> `AuthProvider` / `PrototypeUI.jsx`.
+Despite its name, `PrototypeUI` is the active application shell. API-backed screens
+still use some bundled sample data: project/template initial state and project
+fallbacks, plus search audit examples. These samples are not database records.
+
+The checked-in `deploy/production-like/compose.yml` routes browser requests through
+one HTTP entrypoint:
 
 ```text
-Users
-  -> DNS / HTTPS
-  -> Load Balancer or Reverse Proxy
-      -> Frontend static app
-      -> Backend API replica pool
-          -> PostgreSQL / managed database
+Browser -> Nginx :8090
+             /       -> Frontend Nginx :80 (built React assets)
+             /api/*  -> Spring Boot replicas :8080 -> PostgreSQL :5432
+
+Prometheus :9090 -> backend Actuator, PostgreSQL exporter, cAdvisor, Nginx exporter
+Grafana :3001    -> Prometheus
 ```
 
-The backend uses JWT-based authentication and stores source-of-truth data in PostgreSQL, so backend replicas can be placed behind a load balancer without sticky sessions.
+The frontend image uses an empty API base URL for same-origin requests. Backend
+replicas run the same application, use JWT authentication, and store shared state
+in PostgreSQL; sticky sessions are not required. The Compose stack runs on one
+machine and does not configure HTTPS or multi-host failover. TLS termination and
+managed database hosting are deployment options, not services provisioned here.
+
+`deploy/demo/` is a smaller API-only load-balancing demo on port 8088 with Nginx,
+backend replicas, and PostgreSQL. It does not include the frontend or monitoring stack.
 
 Deployment references are in [deploy/README.md](deploy/README.md).
 
@@ -83,7 +102,7 @@ Deployment references are in [deploy/README.md](deploy/README.md).
 
 - Node.js `20.19+`
 - npm
-- Java `21+`
+- JDK `21` (Maven compilation, CI, and Docker build/runtime all use Java 21)
 - Maven
 - PostgreSQL `15+`, or Docker for local PostgreSQL
 - Optional: local or online SonarQube / SonarCloud access
@@ -124,12 +143,20 @@ The backend defaults are:
 DATABASE_URL=jdbc:postgresql://localhost:5432/cloud_native_db
 DATABASE_USERNAME=cloudnative
 DATABASE_PASSWORD=cloudnative
-QUICK_ADMIN_PASSWORD=optional local quick-login password
+QUICK_ADMIN_PASSWORD=local quick-login password (defaults to admin)
 ```
 
 If your database runs on another port, export the variables before starting the backend.
 
+If another PostgreSQL already uses port 5432 (for example Homebrew PostgreSQL),
+use `-p 5433:5432` when creating the Docker container and set
+`DATABASE_URL=jdbc:postgresql://localhost:5433/cloud_native_db` in the backend
+terminal. This avoids connecting to the wrong local database.
+
 ### 2. Start Backend
+
+Open a terminal at the repository root. Check `java -version` and `mvn -version`
+both report Java 21; `.java-version` records the local development version.
 
 ```bash
 cd backend
@@ -148,9 +175,11 @@ GET http://127.0.0.1:8080/api/health
 
 ### 3. Start Frontend
 
+Open another terminal at the repository root:
+
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -283,14 +312,18 @@ These dependency scans complement application security tests for JWT authenticat
 Deployment references live in [deploy/README.md](deploy/README.md):
 
 - `deploy/nginx.production.conf`: production-oriented reverse proxy template;
-- `deploy/production-like/`: Docker Compose stack with frontend, backend replicas, reverse proxy, and PostgreSQL;
+- `deploy/production-like/`: Docker Compose stack with frontend, backend replicas, reverse proxy, PostgreSQL, Prometheus, Grafana, and exporters;
 - `deploy/demo/`: local demo stack with Nginx and scaled backend replicas.
 
-The backend health endpoint for load balancers and uptime checks is:
+The lightweight API liveness endpoint is:
 
 ```text
 GET /api/health
 ```
+
+It returns `UP` without checking database connectivity. The production-like
+backend container health check uses `/actuator/health/readiness`, which includes
+the database; monitoring scrapes `/actuator/prometheus`.
 
 ## Documentation Guide
 

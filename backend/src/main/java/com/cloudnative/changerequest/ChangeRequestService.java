@@ -22,7 +22,6 @@ import com.cloudnative.project.OverrideService;
 import com.cloudnative.versioning.ChangeSession;
 import com.cloudnative.versioning.ChangeSessionType;
 import com.cloudnative.versioning.VersionHistoryService;
-import com.cloudnative.versioning.dto.SessionChangeResponse;
 import com.cloudnative.versioning.dto.SessionDetailResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -38,7 +37,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;

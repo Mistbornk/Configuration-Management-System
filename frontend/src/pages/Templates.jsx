@@ -12,7 +12,6 @@ import {
   FileCode,
   Plus,
   Search,
-  Share2,
   Trash2,
   Upload,
   X,
@@ -1400,13 +1399,6 @@ export function TemplateChangeRequestModal({ draft, onClose, onSubmit }) {
       </motion.div>
     </>
   );
-}
-
-function formatDateTime(value) {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString();
 }
 
 function formatDateTimeToSecond(value) {

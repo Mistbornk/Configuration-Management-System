@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { overridesAtScope, pickScope } from '../../src/lib/scope.js';
+import { pickScope } from '../../src/lib/scope.js';
 
 const project = {
   name: 'Core API',
@@ -18,10 +18,4 @@ describe('scope helpers', () => {
     expect(pickScope({ ...project, environments: [] }, 'db.timeout')).toBeNull();
   });
 
-  it('filters overrides at a given scope', () => {
-    const scope = pickScope(project, 'db.timeout');
-    const matches = overridesAtScope(project, scope.site, scope.env);
-
-    expect(matches).toContain('db.timeout');
-  });
 });

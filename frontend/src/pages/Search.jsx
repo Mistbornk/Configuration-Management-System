@@ -1183,11 +1183,6 @@ function projectDiffBadgeVariant(tone) {
   return 'red';
 }
 
-function parseScope(scope) {
-  const parts = scope.split('/').map((part) => part.trim());
-  return [parts[0], parts[1], parts[2]];
-}
-
 function projectDiffLabel(tone) {
   if (tone === 'same') return 'same';
   if (tone === 'changed') return 'different';

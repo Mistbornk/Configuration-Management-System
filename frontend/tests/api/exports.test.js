@@ -48,7 +48,17 @@ describe('exports API', () => {
     }, 'Bearer token-1');
 
     expect(result.filename).toBe('core-api-prod.properties');
-    expect(await new Response(result.blob).text()).toBe('application.port=8080\\n');
+    // jsdom and Node provide different Blob implementations. Read the returned
+    // blob directly instead of passing it through Node's Response constructor.
+    const content = typeof result.blob.text === 'function'
+      ? await result.blob.text()
+      : await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(result.blob);
+      });
+    expect(content).toBe('application.port=8080\\n');
     expect(fetch).toHaveBeenCalledWith('http://localhost:8080/api/exports/download', expect.objectContaining({
       method: 'POST',
       headers: expect.objectContaining({
