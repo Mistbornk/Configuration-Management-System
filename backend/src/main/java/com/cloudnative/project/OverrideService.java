@@ -69,11 +69,18 @@ public class OverrideService {
     ) {
         validateScope(projectId, scopeId);
 
+        scopeRepository.findLockedById(scopeId)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Project scope not found"));
         Optional<ConfigurationOverride> existing =
                 overrideRepository.findByProjectIdAndScopeIdAndTemplateConfigIdAndConfigKey(
                         projectId, scopeId, templateId, configKey);
         JsonNode beforeValue = existing.map(ConfigurationOverride::getValue).orElse(null);
         boolean beforeDeleted = existing.map(ConfigurationOverride::isDeleted).orElse(false);
+
+        if (!deleted && value != null && value.toString().contains(com.cloudnative.configuration.SecretMaskingService.MASK)) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "Masked placeholders cannot be saved as overrides; provide a new value or keep the existing override");
+        }
 
         if (deleted) {
             existing.ifPresent(ConfigurationOverride::markDeleted);

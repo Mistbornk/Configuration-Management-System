@@ -21,32 +21,24 @@ describe('RegisterForm', () => {
     expect(await screen.findByText('Password must be at least 8 characters.')).toBeInTheDocument();
   });
 
-  it('rejects duplicate normalized role selections', async () => {
+  it('does not let new accounts select privileges', () => {
     render(<RegisterForm onSubmit={vi.fn()} />);
-
-    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'alice' } });
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } });
-    fireEvent.click(screen.getByRole('button', { name: '+ Add Role' }));
-    fireEvent.click(screen.getByRole('button', { name: '+ Add Role' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
-
-    expect(await screen.findByText('Duplicate role selections are not allowed.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '+ Add Role' })).not.toBeInTheDocument();
   });
 
-  it('normalizes blank ids to null before submit', async () => {
+  it('submits trimmed credentials without granting roles', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<RegisterForm onSubmit={onSubmit} />);
 
     fireEvent.change(screen.getByLabelText('Username'), { target: { value: '  alice  ' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } });
-    fireEvent.click(screen.getByRole('button', { name: '+ Add Role' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
 
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith({
         username: 'alice',
         password: 'password123',
-        roleSelections: [{ role: 'reader', projectId: null, scopeId: null }],
+        roleSelections: [],
       }),
     );
   });

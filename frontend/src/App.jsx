@@ -4,7 +4,7 @@ import { useAuth } from './features/auth/hooks/useAuth.js';
 import { AuthPage } from './features/auth/pages/AuthPage.jsx';
 
 function AppContent() {
-  const { isLoading, isAuthenticated } = useAuth();
+  const { isLoading, isAuthenticated, token } = useAuth();
 
   if (isLoading) {
     return (
@@ -18,7 +18,7 @@ function AppContent() {
     return <AuthPage />;
   }
 
-  return <UI />;
+  return <UI key={token} />;
 }
 
 export default function App() {

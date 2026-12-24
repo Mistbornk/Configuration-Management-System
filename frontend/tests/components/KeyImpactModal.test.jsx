@@ -23,7 +23,8 @@ const projects = [
     name: 'Core API',
     owner: 'platform',
     templates: ['db-base.yaml'],
-    overrides: ['db.timeout'],
+    overrides: [],
+    scopes: [{ siteName: 'US', environmentName: 'Production', sections: [{ templateId: 'tpl-db', overrides: [{ configKey: 'db.timeout', value: '30s', isDeleted: false }] }] }],
     sites: ['US'],
     environments: ['Production'],
   },
@@ -63,6 +64,7 @@ describe('KeyImpactModal', () => {
         templates={templates}
         projects={projects}
         initialMode="propose"
+        canWrite
         onSubmit={onSubmit}
         onClose={vi.fn()}
       />,
@@ -84,6 +86,7 @@ describe('KeyImpactModal', () => {
       affectedProjects: 2,
       pinnedScopes: 1,
       sourceTemplate: 'db-base.yaml',
+      sourceTemplateId: 'tpl-db',
     });
   });
 

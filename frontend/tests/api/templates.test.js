@@ -25,7 +25,7 @@ describe('templates api', () => {
   });
 
   it('fetchTemplates forwards bearer token and normalizes template rows', async () => {
-    httpRequest.mockResolvedValue([
+    httpRequest.mockResolvedValue({ items: [
       {
         id: 'template-1',
         name: 'db-base.yaml',
@@ -33,11 +33,11 @@ describe('templates api', () => {
         templateType: { id: 'type-db', code: 'db', name: 'DB' },
         parsedContent: { db: { timeout: '30s', ports: [5432] } },
       },
-    ]);
+    ], nextPage: null });
 
     const templates = await fetchTemplates('token-1');
 
-    expect(httpRequest).toHaveBeenCalledWith('/api/templates', {
+    expect(httpRequest).toHaveBeenCalledWith('/api/catalog/templates?page=0&size=50&q=', {
       method: 'GET',
       token: 'token-1',
       headers: {

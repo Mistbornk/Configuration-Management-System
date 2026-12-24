@@ -19,8 +19,14 @@ public record ChangeRequestCreateRequest(
         String reason,
         String action,
         TemplatePayload templatePayload,
-        List<OverrideItem> items
+        List<OverrideItem> items,
+        Integer baseVersion
 ) {
+    public ChangeRequestCreateRequest(ChangeRequestTargetKind targetKind, UUID projectId, UUID scopeId,
+                                     UUID configurationId, String title, String reason, String action,
+                                     TemplatePayload templatePayload, List<OverrideItem> items) {
+        this(targetKind, projectId, scopeId, configurationId, title, reason, action, templatePayload, items, null);
+    }
     public record TemplatePayload(
             String name,
             ConfigurationFormat format,

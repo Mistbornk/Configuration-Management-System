@@ -232,6 +232,11 @@ public class VersionHistoryService {
                 .collect(Collectors.toSet());
     }
 
+    @Transactional(readOnly = true)
+    public List<ConfigurationOverrideHistory> sessionScopes(UUID sessionId) {
+        return overrideHistoryRepository.findBySessionId(sessionId);
+    }
+
     @SuppressWarnings("java:S6809")
     @Transactional
     public UUID rollback(UUID sessionId, UUID actorId, String notes) {

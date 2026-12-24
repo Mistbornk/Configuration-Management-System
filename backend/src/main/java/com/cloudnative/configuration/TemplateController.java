@@ -64,6 +64,7 @@ public class TemplateController {
 
     @GetMapping("/{id}/impact")
     public List<TemplateImpactResponse> findImpact(@PathVariable UUID id) {
-        return projectCompositionService.findTemplateImpact(id);
+        return projectCompositionService.findTemplateImpact(id).stream()
+                .filter(impact -> roleGuard.canRead(impact.projectId(), impact.scopeId())).toList();
     }
 }

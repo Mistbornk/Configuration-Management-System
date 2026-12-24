@@ -17,19 +17,23 @@ import java.nio.charset.StandardCharsets;
 @RestController
 @RequestMapping("/api/exports")
 public class ConfigurationExportController {
+    private final com.cloudnative.identity.security.RoleGuard roleGuard;
     private final ConfigurationExportService exportService;
 
-    public ConfigurationExportController(ConfigurationExportService exportService) {
+    public ConfigurationExportController(ConfigurationExportService exportService, com.cloudnative.identity.security.RoleGuard roleGuard) {
         this.exportService = exportService;
+        this.roleGuard = roleGuard;
     }
 
     @PostMapping("/preview")
     public ExportPreviewResponse preview(@Valid @RequestBody ExportRequest request) {
+        roleGuard.requireRead(request.projectId(), request.scopeId());
         return exportService.preview(request);
     }
 
     @PostMapping("/download")
     public ResponseEntity<byte[]> download(@Valid @RequestBody ExportRequest request) {
+        roleGuard.requireRead(request.projectId(), request.scopeId());
         ExportPreviewResponse preview = exportService.preview(request);
         byte[] body = preview.content().getBytes(StandardCharsets.UTF_8);
 

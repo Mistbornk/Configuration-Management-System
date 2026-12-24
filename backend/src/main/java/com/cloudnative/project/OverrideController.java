@@ -12,10 +12,12 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/projects/{projectId}/scopes/{scopeId}/overrides")
 public class OverrideController {
+    private final com.cloudnative.identity.security.RoleGuard roleGuard;
     private final OverrideService overrideService;
 
-    public OverrideController(OverrideService overrideService) {
+    public OverrideController(OverrideService overrideService, com.cloudnative.identity.security.RoleGuard roleGuard) {
         this.overrideService = overrideService;
+        this.roleGuard = roleGuard;
     }
 
     @GetMapping
@@ -23,6 +25,7 @@ public class OverrideController {
             @PathVariable UUID projectId,
             @PathVariable UUID scopeId
     ) {
+        roleGuard.requireRead(projectId, scopeId);
         return overrideService.listByScope(projectId, scopeId);
     }
 }

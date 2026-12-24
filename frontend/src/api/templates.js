@@ -1,13 +1,12 @@
+import { fetchCatalog } from './catalog.js';
 import { httpRequest } from '../lib/httpClient.js';
 
+export function parseTemplateContent(rawContent, format, token) {
+  return httpRequest('/api/templates/parse', { method: 'POST', token, body: { rawContent, format } });
+}
+
 export async function fetchTemplates(token) {
-  const templates = await httpRequest('/api/templates', {
-    method: 'GET',
-    token,
-    headers: {
-      Accept: 'application/json',
-    },
-  });
+  const templates = await fetchCatalog('templates', token);
   return templates.map(normalizeTemplate);
 }
 

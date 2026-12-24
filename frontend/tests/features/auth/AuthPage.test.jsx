@@ -22,37 +22,9 @@ describe('AuthPage', () => {
     expect(screen.getByRole('button', { name: 'Create Account' })).toBeInTheDocument();
   });
 
-  it('uses quick admin login when available', async () => {
-    const login = vi.fn().mockResolvedValue(undefined);
-    const register = vi.fn();
-    useAuth.mockReturnValue({ login, register });
-
+  it('does not expose a default admin login or registration shortcut', () => {
+    useAuth.mockReturnValue({ login: vi.fn(), register: vi.fn() });
     render(<AuthPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Admin_Test' }));
-
-    await waitFor(() =>
-      expect(login).toHaveBeenCalledWith({
-        username: 'admin',
-        password: 'admin',
-      }),
-    );
-    expect(register).not.toHaveBeenCalled();
-  });
-
-  it('registers admin test account when login fails', async () => {
-    const login = vi.fn().mockRejectedValue(new Error('missing admin'));
-    const register = vi.fn().mockResolvedValue(undefined);
-    useAuth.mockReturnValue({ login, register });
-
-    render(<AuthPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'Admin_Test' }));
-
-    await waitFor(() =>
-      expect(register).toHaveBeenCalledWith({
-        username: 'admin',
-        password: 'admin',
-        roleSelections: [{ role: 'admin', projectId: null, scopeId: null }],
-      }),
-    );
+    expect(screen.queryByRole('button', { name: 'Admin_Test' })).not.toBeInTheDocument();
   });
 });

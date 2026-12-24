@@ -5,6 +5,7 @@ describe('analyzeKey', () => {
   it('calculates sources, inherited projects, and overrides', () => {
     const templates = [
       {
+        id: 'tpl-db',
         name: 'db-base.yaml',
         keys: [{ key: 'db.timeout', defaultValue: '30s' }],
       },
@@ -13,7 +14,8 @@ describe('analyzeKey', () => {
       {
         name: 'Core API',
         templates: ['db-base.yaml'],
-        overrides: ['db.timeout'],
+        overrides: [],
+        scopes: [{ siteName: 'US', environmentName: 'Prod', sections: [{ templateId: 'tpl-db', overrides: [{ configKey: 'db.timeout', value: '30s', isDeleted: false }] }] }],
         sites: ['US'],
         environments: ['Prod'],
       },

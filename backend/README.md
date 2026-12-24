@@ -1,5 +1,7 @@
 # Backend
 
+權限、首次管理員設定、V13 migration 與核准衝突處理請見 [工作流程修補說明](../docs/workflow-hardening.md)。
+
 這個 backend 是 SSOT Configuration System 的 Spring Boot API。資料庫使用 PostgreSQL，schema 由 Flyway migration 管理。
 
 開發、Maven 編譯、GitHub Actions 與 Docker build/runtime 統一使用 **Java 21**。
@@ -116,7 +118,6 @@ docker start cloud-native-postgres
 DATABASE_URL=jdbc:postgresql://localhost:5432/cloud_native_db
 DATABASE_USERNAME=cloudnative
 DATABASE_PASSWORD=cloudnative
-QUICK_ADMIN_PASSWORD=local quick-login password (defaults to admin)
 ```
 
 backend 會讀這些設定：

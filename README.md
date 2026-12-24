@@ -71,9 +71,10 @@ proxy API requests. The backend allows the local frontend origins through CORS.
 `VITE_API_BASE_URL` overrides the API origin at frontend startup/build time.
 
 The React entrypoint is `main.jsx` -> `App.jsx` -> `AuthProvider` / `PrototypeUI.jsx`.
-Despite its name, `PrototypeUI` is the active application shell. API-backed screens
-still use some bundled sample data: project/template initial state and project
-fallbacks, plus search audit examples. These samples are not database records.
+Despite its name, `PrototypeUI` is the active application shell. Project, template,
+and search activity views now load persisted API data without bundled sample fallbacks.
+See [workflow and security changes](docs/workflow-hardening.md) for role setup,
+approval conflict handling, and remaining scalability work.
 
 The checked-in `deploy/production-like/compose.yml` routes browser requests through
 one HTTP entrypoint:
@@ -143,7 +144,6 @@ The backend defaults are:
 DATABASE_URL=jdbc:postgresql://localhost:5432/cloud_native_db
 DATABASE_USERNAME=cloudnative
 DATABASE_PASSWORD=cloudnative
-QUICK_ADMIN_PASSWORD=local quick-login password (defaults to admin)
 ```
 
 If your database runs on another port, export the variables before starting the backend.
@@ -206,6 +206,10 @@ The clone-source preview flow supports selecting a base project/factory/environm
 
 ### Frontend
 
+Page-level lazy loading and real Chromium workflow tests are documented in
+[browser testing](docs/browser-testing.md). Run `npm run test:e2e` from `frontend`
+with Docker available; it starts an isolated database and dedicated local services.
+
 ```bash
 cd frontend
 npm run test
@@ -237,7 +241,8 @@ backend/target/site/jacoco/jacoco.xml
 
 The XML report is the backend coverage input used by SonarQube.
 
-The PostgreSQL/Testcontainers integration test is tagged as `integration` and skipped by default. To include it:
+PostgreSQL/Testcontainers integration tests are tagged as `integration` and skipped
+by default locally. CI explicitly includes them. To include them locally:
 
 ```bash
 cd backend

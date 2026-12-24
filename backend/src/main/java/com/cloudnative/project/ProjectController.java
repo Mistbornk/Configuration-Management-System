@@ -39,7 +39,9 @@ public class ProjectController {
 
     @GetMapping
     public List<ProjectResponse> findAll() {
-        return projectCompositionService.findAll();
+        return projectCompositionService.findAll().stream()
+                .filter(project -> roleGuard.canReadProject(project.id()))
+                .map(this::visibleProject).toList();
     }
 
     @PostMapping
@@ -55,7 +57,8 @@ public class ProjectController {
 
     @GetMapping("/{id}")
     public ProjectResponse findById(@PathVariable UUID id) {
-        return projectCompositionService.findById(id);
+        if (!roleGuard.canReadProject(id)) roleGuard.requireRead(id, null);
+        return visibleProject(projectCompositionService.findById(id));
     }
 
     @GetMapping("/{projectId}/scopes/{scopeId}/config")
@@ -63,6 +66,7 @@ public class ProjectController {
             @PathVariable UUID projectId,
             @PathVariable UUID scopeId
     ) {
+        roleGuard.requireRead(projectId, scopeId);
         return projectCompositionService.findScopeConfig(projectId, scopeId);
     }
 
@@ -129,5 +133,13 @@ public class ProjectController {
     ) {
         roleGuard.requireWriterOrAdminFor(authenticatedUser, projectId);
         return projectCompositionService.removeScope(projectId, scopeId);
+    }
+
+    private ProjectResponse visibleProject(ProjectResponse project) {
+        boolean entireProject = roleGuard.canRead(project.id(), null);
+        return new ProjectResponse(project.id(), project.projectCode(), project.projectName(), project.createdAt(),
+                entireProject ? project.templates() : List.of(),
+                entireProject ? project.missingTemplateTypes() : List.of(),
+                project.scopes().stream().filter(scope -> roleGuard.canRead(project.id(), scope.id())).toList());
     }
 }

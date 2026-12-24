@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { usePagedCatalog } from './hooks/usePagedCatalog.js';
+import { CatalogControls } from './components/layout/CatalogControls.jsx';
+import { PageLoadBoundary } from './components/layout/PageLoadBoundary.jsx';
+import { proposeKeyChange } from './api/workspace.js';
+import { useEffect, useMemo, useState, Suspense } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Sidebar } from './components/layout/Sidebar.jsx';
 import { Toast } from './components/layout/Toast.jsx';
 import { KeyImpactModal } from './components/KeyImpactModal.jsx';
 import { useAutoDismiss } from './hooks/useAutoDismiss.js';
-import { fetchConfigurations } from './api/configurations.js';
 import {
   createTemplate,
   createTemplateType,
   deleteTemplateType,
-  fetchTemplateImpact,
   fetchTemplateTypes,
   fetchTemplates,
   updateTemplateType,
@@ -26,21 +28,10 @@ import {
   updateProjectTemplates,
 } from './api/projects.js';
 import { fetchEnvironments, fetchSites } from './api/scopeReferences.js';
-import { projectRows } from './data/projects.js';
-import { templateRows } from './data/templates.js';
 import { PAGES, navGroups } from './data/navigation.js';
 import scrollbar from './styles/scrollbar.module.css';
 import { useAuth } from './features/auth/hooks/useAuth.js';
-import {
-  Admin,
-  Dashboard,
-  Export,
-  Projects,
-  Requests,
-  Search,
-  Templates,
-  Versions,
-} from './pages/index.js';
+import { PageRouter } from './components/layout/PageRouter.jsx';
 
 export function buildNavigationAccess(roles) {
   const roleSet = new Set((roles ?? []).map((role) => role.role));
@@ -75,31 +66,31 @@ export default function PrototypeUI() {
   const [activePage, setActivePage] = useState(PAGES.DASHBOARD);
   const [requestsFilter, setRequestsFilter] = useState('all');
   const [notification, setNotification] = useState(null);
-  const [configs, setConfigs] = useState([]);
-  const [configsLoading, setConfigsLoading] = useState(false);
-  const [configsError, setConfigsError] = useState(null);
-  const [templatesLoading, setTemplatesLoading] = useState(false);
-  const [templatesError, setTemplatesError] = useState(null);
   const [templateTypes, setTemplateTypes] = useState([]);
   const [templateTypesError, setTemplateTypesError] = useState(null);
-  const [projectsLoading, setProjectsLoading] = useState(false);
-  const [projectsError, setProjectsError] = useState(null);
-  const [projects, setProjects] = useState(projectRows);
-  const [templates, setTemplates] = useState(templateRows);
+  const projectCatalog = usePagedCatalog('projects', token, [PAGES.PROJECTS, PAGES.SEARCH].includes(activePage));
+  const templateCatalog = usePagedCatalog('templates', token, [PAGES.TEMPLATES, PAGES.SEARCH].includes(activePage));
+  const { items: projects, setItems: setProjects, loading: projectsLoading, error: projectsError } = projectCatalog;
+  const { items: templates, setItems: setTemplates, loading: templatesLoading, error: templatesError, reload: loadTemplates } = templateCatalog;
+  const [references, setReferences] = useState(null);
+  const [preparing, setPreparing] = useState(false);
+  const prepareReferences = async (open) => {
+    if (preparing) return;
+    setPreparing(true);
+    try {
+      const [allProjects, allTemplates] = await Promise.all([fetchProjects(token), fetchTemplates(token)]);
+      setReferences({ projects: allProjects, templates: allTemplates });
+      open?.();
+      return { projects: allProjects, templates: allTemplates };
+    } catch (error) {
+      setNotification('Could not load complete options: ' + error.message);
+      return null;
+    } finally { setPreparing(false); }
+  };
   const [sites, setSites] = useState([]);
   const [environments, setEnvironments] = useState([]);
   const [impactKey, setImpactKey] = useState(null);
   const [impactMode, setImpactMode] = useState('view');
-  const [globalScope, setGlobalScope] = useState(() => {
-    const first = projectRows[0];
-    return {
-      project: first?.name ?? 'Core API',
-      site: first?.sites[0] ?? 'US-West-12',
-      env: first?.environments.includes('Production')
-        ? 'Production'
-        : first?.environments[0] ?? 'Production',
-    };
-  });
 
   useAutoDismiss(notification, () => setNotification(null));
 
@@ -109,56 +100,6 @@ export default function PrototypeUI() {
     }
   }, [access, activePage]);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    setConfigsLoading(true);
-    setConfigsError(null);
-
-    fetchConfigurations(token)
-      .then((items) => {
-        if (cancelled) return;
-        setConfigs(items);
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setConfigs([]);
-          setConfigsError(`Failed to load configurations: ${error.message}`);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setConfigsLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
-
-  const loadTemplates = useCallback(async ({ showLoading = true } = {}) => {
-    if (showLoading) {
-      setTemplatesLoading(true);
-    }
-    setTemplatesError(null);
-
-    try {
-      const items = await fetchTemplates(token);
-      setTemplates(items);
-      return items;
-    } catch (error) {
-      setTemplates([]);
-      setTemplatesError(`Failed to load templates: ${error.message}`);
-      throw error;
-    } finally {
-      if (showLoading) {
-        setTemplatesLoading(false);
-      }
-    }
-  }, [token]);
-
-  useEffect(() => {
-    loadTemplates().catch(() => {});
-  }, [loadTemplates]);
 
   useEffect(() => {
     let cancelled = false;
@@ -182,42 +123,7 @@ export default function PrototypeUI() {
     };
   }, [token]);
 
-  useEffect(() => {
-    let cancelled = false;
 
-    setProjectsLoading(true);
-    setProjectsError(null);
-
-    fetchProjects(token)
-      .then((items) => {
-        if (cancelled) return;
-        const displayProjects = items.some((project) => project.name === 'AI Agent')
-          ? items
-          : [projectRows[0], ...items];
-        setProjects(displayProjects);
-        const first = displayProjects[0];
-        if (first) {
-          setGlobalScope({
-            project: first.name,
-            site: first.sites[0] ?? 'Global',
-            env: first.environments[0] ?? 'Production',
-          });
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setProjects(projectRows);
-          setProjectsError(`Failed to load projects: ${error.message}`);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setProjectsLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
 
   useEffect(() => {
     let cancelled = false;
@@ -241,6 +147,7 @@ export default function PrototypeUI() {
 
   const handleCreateTemplate = async (payload) => {
     const created = await createTemplate(payload, token);
+    templateCatalog.setQuery(created.name);
     setTemplates((current) => [created, ...current]);
     setNotification(`Template "${created.name}" created.`);
     return created;
@@ -273,6 +180,7 @@ export default function PrototypeUI() {
       {
         targetKind: 'template',
         configurationId: payload.id,
+        baseVersion: (references?.templates ?? templates).find((template) => template.id === payload.id)?.version,
         title: `Update template: ${payload.name}`,
         reason: payload.reason ?? '',
         action: 'update',
@@ -296,6 +204,7 @@ export default function PrototypeUI() {
       {
         targetKind: 'template',
         configurationId: template.id,
+        baseVersion: template.version,
         title: `Delete template: ${template.name}`,
         reason: reason ?? '',
         action: 'delete',
@@ -308,18 +217,14 @@ export default function PrototypeUI() {
   };
 
   const refreshConfigData = async () => {
-    const [, projectItems] = await Promise.all([
-      loadTemplates({ showLoading: false }),
-      fetchProjects(token),
-    ]);
-    const displayProjects = projectItems.some((project) => project.name === 'AI Agent')
-      ? projectItems
-      : [projectRows[0], ...projectItems];
-    setProjects(displayProjects);
+    setReferences(null);
+    loadTemplates();
+    projectCatalog.reload();
   };
 
   const handleCreateProject = async (payload) => {
     const created = await createProject(payload, token);
+    projectCatalog.setQuery(created.name);
     setProjects((current) => [created, ...current]);
     setNotification(`Project "${created.name}" created.`);
     return created;
@@ -327,6 +232,7 @@ export default function PrototypeUI() {
 
   const handleCloneProject = async (sourceProjectId, payload) => {
     const created = await cloneProject(sourceProjectId, payload, token);
+    projectCatalog.setQuery(created.name);
     setProjects((current) => [created, ...current]);
     setNotification(`Project "${created.name}" cloned with ${created.scopes.length} scope${created.scopes.length === 1 ? '' : 's'}.`);
     return created;
@@ -411,26 +317,23 @@ export default function PrototypeUI() {
     setActivePage(page);
   };
 
-  const openImpact = (key) => {
+  const openImpact = (key) => prepareReferences(() => {
     setImpactMode('view');
     setImpactKey(key);
-  };
+  });
 
-  const openPropose = (key) => {
+  const openPropose = (key) => prepareReferences(() => {
     setImpactMode('propose');
     setImpactKey(key);
-  };
+  });
 
-  const handleChangeSubmit = ({ keyName, from, to, affectedProjects, pinnedScopes }) => {
-    const randomValues = new Uint32Array(1);
-    crypto.getRandomValues(randomValues);
-    const crId = `CR-${(randomValues[0] % 900) + 200}`;
+  const handleChangeSubmit = async ({ keyName, to, reason, sourceTemplateId }) => {
+    const template = (references?.templates ?? templates).find((entry) => entry.id === sourceTemplateId);
+    const request = await proposeKeyChange(template, keyName, to, reason, token);
     setImpactKey(null);
-    setNotification(
-      `${crId} created — ${keyName} will change ${from || '—'} → ${to || '—'} across ${affectedProjects} project${
-        affectedProjects === 1 ? '' : 's'
-      } (${pinnedScopes} pinned scope${pinnedScopes === 1 ? '' : 's'} unaffected).`,
-    );
+    setNotification('Change request ' + request.id + ' opened — pending review.');
+    setActivePage(PAGES.REQUESTS);
+    return request;
   };
 
   return (
@@ -457,16 +360,20 @@ export default function PrototypeUI() {
               transition={{ duration: 0.2 }}
               className="h-full"
             >
+              {preparing && <p role="status">Loading complete project and template options…</p>}
+              {[PAGES.PROJECTS, PAGES.SEARCH].includes(activePage) && <CatalogControls label="Projects" catalog={projectCatalog} />}
+              {[PAGES.TEMPLATES, PAGES.SEARCH].includes(activePage) && <CatalogControls label="Templates" catalog={templateCatalog} />}
+              <PageLoadBoundary key={activePage}>
+              <Suspense fallback={<p role="status">Loading page…</p>}>
               <PageRouter
+                references={references}
+                onPrepareReferences={prepareReferences}
                 activePage={activePage}
                 onNavigate={navigate}
                 onOpenRequests={openRequests}
                 onOpenImpact={openImpact}
                 onProposeChange={openPropose}
                 requestsFilter={requestsFilter}
-                configs={configs}
-                configsLoading={configsLoading}
-                configsError={configsError}
                 projects={projects}
                 setProjects={setProjects}
                 templates={templates}
@@ -494,7 +401,6 @@ export default function PrototypeUI() {
                 projectsLoading={projectsLoading}
                 projectsError={projectsError}
                 setNotification={setNotification}
-                globalScope={globalScope}
                 user={user}
                 roles={roles}
                 roleOptions={roleOptions}
@@ -506,6 +412,8 @@ export default function PrototypeUI() {
                 token={token}
                 onConfigDataChanged={refreshConfigData}
               />
+              </Suspense>
+              </PageLoadBoundary>
             </motion.div>
           </AnimatePresence>
         </div>
@@ -518,8 +426,10 @@ export default function PrototypeUI() {
           <KeyImpactModal
             keyName={impactKey}
             initialMode={impactMode}
-            templates={templates}
-            projects={projects}
+            token={token}
+            canWrite={roles.some((role) => role.role === 'admin' || (role.role === 'writer' && !role.projectId && !role.scopeId))}
+            templates={references?.templates ?? templates}
+            projects={references?.projects ?? projects}
             onSubmit={handleChangeSubmit}
             onClose={() => setImpactKey(null)}
           />
@@ -527,175 +437,4 @@ export default function PrototypeUI() {
       </AnimatePresence>
     </div>
   );
-}
-
-function PageRouter({
-  activePage,
-  onNavigate,
-  onOpenRequests,
-  onOpenImpact,
-  onProposeChange,
-  requestsFilter,
-  configs,
-  configsLoading,
-  configsError,
-  projects,
-  setProjects,
-  templates,
-  setTemplates,
-  templatesLoading,
-  templatesError,
-  templateTypes,
-  templateTypesError,
-  onCreateTemplate,
-  onUpdateTemplate,
-  onDeleteTemplate,
-  onCreateTemplateType,
-  onUpdateTemplateType,
-  onDeleteTemplateType,
-  onCreateProject,
-  onCloneProject,
-  onUpdateProject,
-  onDeleteProject,
-  onUpdateProjectTemplates,
-  onAddProjectScope,
-  onRemoveProjectScope,
-  onCreateOverrideRequest,
-  sites,
-  environments,
-  projectsLoading,
-  projectsError,
-  setNotification,
-  globalScope,
-  user,
-  roles,
-  roleOptions,
-  listAdminUsers,
-  updateAdminUserRoles,
-  canWrite,
-  canReview,
-  isAdmin,
-  token,
-  onConfigDataChanged,
-}) {
-  switch (activePage) {
-    case PAGES.DASHBOARD:
-      return (
-        <Dashboard onNavigate={onNavigate} onOpenRequests={onOpenRequests} token={token} />
-      );
-    case PAGES.SEARCH:
-      return (
-        <Search
-          scope={globalScope}
-          configs={configs}
-          configsLoading={configsLoading}
-          configsError={configsError}
-          projects={projects}
-          templates={templates}
-          templateTypes={templateTypes}
-          token={token}
-          onUpdateTemplate={onUpdateTemplate}
-          onDeleteTemplate={onDeleteTemplate}
-          onOpenImpact={onOpenImpact}
-          onProposeChange={onProposeChange}
-          onFetchTemplateImpact={fetchTemplateImpact}
-          canManageTemplate={canWrite}
-        />
-      );
-    case PAGES.TEMPLATES:
-      return (
-        <Templates
-          templates={templates}
-          setTemplates={setTemplates}
-          loading={templatesLoading}
-          error={templatesError}
-          onCreateTemplate={onCreateTemplate}
-          onUpdateTemplate={onUpdateTemplate}
-          onDeleteTemplate={onDeleteTemplate}
-          onCreateTemplateType={onCreateTemplateType}
-          onUpdateTemplateType={onUpdateTemplateType}
-          onDeleteTemplateType={onDeleteTemplateType}
-          templateTypes={templateTypes}
-          templateTypesError={templateTypesError}
-          projects={projects}
-          setProjects={setProjects}
-          setNotification={setNotification}
-          onOpenImpact={onOpenImpact}
-          onProposeChange={onProposeChange}
-          canCreateTemplate={canWrite}
-          token={token}
-          onFetchTemplateImpact={fetchTemplateImpact}
-        />
-      );
-    case PAGES.PROJECTS:
-      return (
-        <Projects
-          projects={projects}
-          setProjects={setProjects}
-          templates={templates}
-          setTemplates={setTemplates}
-          setNotification={setNotification}
-          onOpenImpact={onOpenImpact}
-          onProposeChange={onProposeChange}
-          canCreateProject={canWrite}
-          loading={projectsLoading}
-          error={projectsError}
-          onCreateProject={onCreateProject}
-          onCloneProject={onCloneProject}
-          onUpdateProject={onUpdateProject}
-          onDeleteProject={onDeleteProject}
-          onUpdateProjectTemplates={onUpdateProjectTemplates}
-          onUpdateTemplate={onUpdateTemplate}
-          onDeleteTemplate={onDeleteTemplate}
-          onFetchTemplateImpact={fetchTemplateImpact}
-          onAddProjectScope={onAddProjectScope}
-          onRemoveProjectScope={onRemoveProjectScope}
-          onCreateOverrideRequest={onCreateOverrideRequest}
-          sites={sites}
-          environments={environments}
-          templateTypes={templateTypes}
-          token={token}
-        />
-      );
-    case PAGES.REQUESTS:
-      return (
-        <Requests
-          defaultFilter={requestsFilter}
-          token={token}
-          currentUser={user}
-          canReview={canReview}
-          canComment={canWrite}
-          isAdmin={isAdmin}
-          setNotification={setNotification}
-          onNavigate={onNavigate}
-          onApplied={onConfigDataChanged}
-        />
-      );
-    case PAGES.VERSIONS:
-      return (
-        <Versions
-          onNavigate={onNavigate}
-          token={token}
-          setNotification={setNotification}
-          canRestore={canWrite}
-          onRollbackComplete={onConfigDataChanged}
-        />
-      );
-    case PAGES.EXPORTS:
-      return <Export token={token} projects={projects} />;
-    case PAGES.ADMIN:
-      if (!isAdmin) {
-        return <p className="text-sm text-slate-500">Admin role is required to access this page.</p>;
-      }
-      return (
-        <Admin
-          currentUser={user}
-          roleOptions={roleOptions}
-          onListAdminUsers={listAdminUsers}
-          onUpdateAdminUserRoles={updateAdminUserRoles}
-        />
-      );
-    default:
-      return null;
-  }
 }

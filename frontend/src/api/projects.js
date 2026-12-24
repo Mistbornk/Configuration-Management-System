@@ -1,13 +1,8 @@
+import { fetchCatalog } from './catalog.js';
 import { httpRequest } from '../lib/httpClient.js';
 
 export async function fetchProjects(token) {
-  const projects = await httpRequest('/api/projects', {
-    method: 'GET',
-    token,
-    headers: {
-      Accept: 'application/json',
-    },
-  });
+  const projects = await fetchCatalog('projects', token);
 
   return projects.map(normalizeProject);
 }

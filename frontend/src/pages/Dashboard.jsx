@@ -3,8 +3,8 @@ import { Copy, FolderTree, GitPullRequest, History } from 'lucide-react';
 import { Badge, Card, SectionHeader } from '../components/ui/index.js';
 import { badgeVariant } from '../lib/badgeVariant.js';
 import { fetchChangeRequests } from '../api/changeRequests.js';
-import { fetchProjects } from '../api/projects.js';
-import { fetchTemplates } from '../api/templates.js';
+import { normalizeProject } from '../api/projects.js';
+import { fetchCatalogPage, fetchCatalogSummary } from '../api/catalog.js';
 import { fetchSessions } from '../api/versions.js';
 import { PAGES } from '../data/navigation.js';
 
@@ -87,7 +87,7 @@ function TilePopover({ align = 'left', rows, emptyText }) {
 export function Dashboard({ onNavigate, onOpenRequests, token }) {
   const [requests, setRequests] = useState([]);
   const [projects, setProjects] = useState([]);
-  const [templates, setTemplates] = useState([]);
+  const [catalogSummary, setCatalogSummary] = useState(null);
   const [sessions, setSessions] = useState([]);
   const [loadError, setLoadError] = useState(null);
   const [hoveredTile, setHoveredTile] = useState(null);
@@ -97,15 +97,15 @@ export function Dashboard({ onNavigate, onOpenRequests, token }) {
     setLoadError(null);
     Promise.allSettled([
       fetchChangeRequests(token),
-      fetchProjects(token),
-      fetchTemplates(token),
+      fetchCatalogPage('projects', token, { size: 8 }),
+      fetchCatalogSummary(token),
       fetchSessions(token),
     ]).then((results) => {
       if (cancelled) return;
       const [reqRes, projRes, tplRes, sesRes] = results;
       if (reqRes.status === 'fulfilled') setRequests(reqRes.value);
-      if (projRes.status === 'fulfilled') setProjects(projRes.value);
-      if (tplRes.status === 'fulfilled') setTemplates(tplRes.value);
+      if (projRes.status === 'fulfilled') setProjects(projRes.value.items.map(normalizeProject));
+      if (tplRes.status === 'fulfilled') setCatalogSummary(tplRes.value);
       if (sesRes.status === 'fulfilled') setSessions(sesRes.value);
       const failed = results.find((r) => r.status === 'rejected');
       if (failed) setLoadError(failed.reason?.message ?? 'Failed to load');
@@ -120,10 +120,7 @@ export function Dashboard({ onNavigate, onOpenRequests, token }) {
   const recentSessions = sessions.slice(0, 6);
   const projectRows = projects.slice(0, 8);
 
-  const templateDetailRows = Object.entries(countBy(templates, (t) => t.templateType?.name))
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 6)
-    .map(([label, value]) => ({ label, value }));
+  const templateDetailRows = catalogSummary?.templatesByType?.slice(0, 6) ?? [];
 
   const projectDetailRows = projects.slice(0, 6).map((p) => ({
     label: p.name,
@@ -146,7 +143,7 @@ export function Dashboard({ onNavigate, onOpenRequests, token }) {
       page: PAGES.TEMPLATES,
       icon: Copy,
       label: 'Templates',
-      value: templates.length,
+      value: catalogSummary?.templates,
       detailRows: templateDetailRows,
       emptyText: 'No templates yet.',
     },
@@ -154,7 +151,7 @@ export function Dashboard({ onNavigate, onOpenRequests, token }) {
       page: PAGES.PROJECTS,
       icon: FolderTree,
       label: 'Projects',
-      value: projects.length,
+      value: catalogSummary?.projects,
       detailRows: projectDetailRows,
       emptyText: 'No projects yet.',
     },

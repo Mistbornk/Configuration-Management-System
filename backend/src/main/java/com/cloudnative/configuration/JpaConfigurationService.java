@@ -125,6 +125,7 @@ public class JpaConfigurationService implements ConfigurationService {
 
         JsonNode nextParsedContent =
                 configurationContentParser.parse(request.format(), request.rawContent());
+        nextParsedContent = configurationContentParser.preserveSecrets(nextParsedContent, template.getParsedContent());
 
         versionHistoryService.recordTemplateSnapshot(
                 sessionId,
@@ -139,7 +140,7 @@ public class JpaConfigurationService implements ConfigurationService {
         template.updateTemplate(
                 request.name(),
                 request.format(),
-                request.rawContent(),
+                configurationContentParser.serialize(request.format(), nextParsedContent),
                 nextParsedContent,
                 templateType,
                 request.status()
@@ -174,11 +175,13 @@ public class JpaConfigurationService implements ConfigurationService {
     @Transactional
     public Configuration update(UUID id, ConfigurationUpdateRequest request) {
         Configuration configuration = findById(id);
+        var parsed = configurationContentParser.parse(request.format(), request.rawContent());
+        var preserved = configurationContentParser.preserveSecrets(parsed.deepCopy(), configuration.getParsedContent());
         configuration.update(
                 request.name(),
                 request.format(),
-                request.rawContent(),
-                configurationContentParser.parse(request.format(), request.rawContent()),
+                parsed.equals(preserved) ? request.rawContent() : configurationContentParser.serialize(request.format(), preserved),
+                preserved,
                 request.status()
         );
 

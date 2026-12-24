@@ -42,11 +42,11 @@ describe('projects api', () => {
   });
 
   it('fetchProjects forwards token and normalizes project summaries', async () => {
-    httpRequest.mockResolvedValue([projectResponse]);
+    httpRequest.mockResolvedValue({ items: [projectResponse], nextPage: null });
 
     const projects = await fetchProjects('token-1');
 
-    expect(httpRequest).toHaveBeenCalledWith('/api/projects', {
+    expect(httpRequest).toHaveBeenCalledWith('/api/catalog/projects?page=0&size=50&q=', {
       method: 'GET',
       token: 'token-1',
       headers: { Accept: 'application/json' },

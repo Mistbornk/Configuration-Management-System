@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   test: {
+    include: ['tests/**/*.{test,spec}.{js,jsx}'],
     environment: 'jsdom',
     globals: true,
     setupFiles: './tests/setup.js',
@@ -16,10 +17,6 @@ export default defineConfig({
       exclude: [
         'src/main.jsx',
         'src/data/**',
-        'src/PrototypeUI.jsx',
-        'src/pages/Projects.jsx',
-        'src/pages/Search.jsx',
-        'src/pages/Versions.jsx',
         'src/styles/**',
         'src/**/index.js',
         'src/**/*.config.{js,jsx}',

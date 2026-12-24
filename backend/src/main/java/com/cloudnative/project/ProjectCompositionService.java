@@ -428,7 +428,8 @@ public class ProjectCompositionService {
                 .toList();
 
         List<ProjectScopeResponse> scopes = scopeRepository.findByProjectIdWithSiteAndEnvironment(project.getId()).stream()
-                .map(scope -> ProjectScopeResponse.from(scope, sourceRepository.countByScopeIdAndEnabledTrue(scope.getId())))
+                .map(scope -> ProjectScopeResponse.from(scope,
+                        (int) sources.stream().filter(source -> scope.getId().equals(source.getScopeId())).count()))
                 .toList();
 
         return new ProjectResponse(

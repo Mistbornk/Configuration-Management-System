@@ -8,6 +8,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface ConfigurationRepository extends JpaRepository<Configuration, UUID> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select c from Configuration c where c.id = :id")
+    Optional<Configuration> findLockedById(@org.springframework.data.repository.query.Param("id") UUID id);
     @EntityGraph(attributePaths = "templateType")
     List<Configuration> findByKindOrderByUpdatedAtDesc(ConfigurationKind kind);
 

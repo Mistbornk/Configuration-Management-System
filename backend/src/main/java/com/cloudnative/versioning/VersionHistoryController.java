@@ -17,7 +17,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 @RestController
@@ -33,11 +32,12 @@ public class VersionHistoryController {
 
     @GetMapping("/sessions")
     public List<SessionSummaryResponse> listSessions() {
-        return versionHistoryService.listSessions();
+        return versionHistoryService.listSessions().stream().filter(session -> canRead(session.id())).toList();
     }
 
     @GetMapping("/sessions/{id}")
     public SessionDetailResponse getSession(@PathVariable UUID id) {
+        if (!canRead(id)) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Session access required");
         return versionHistoryService.getSessionDetail(id);
     }
 
@@ -71,13 +71,18 @@ public class VersionHistoryController {
     // Template-only sessions (no override rows) fall back to the global gate because templates are platform-wide.
     private UUID requireWriterForSession(AuthenticatedUser user, UUID sessionId) {
         UUID actorId = roleGuard.requireAuthenticated(user);
-        Set<UUID> projectIds = versionHistoryService.findSessionProjectIds(sessionId);
-        if (projectIds.isEmpty()) {
+        var scopes = versionHistoryService.sessionScopes(sessionId);
+        if (scopes.isEmpty()) {
             return roleGuard.requireWriterOrAdmin(user);
         }
-        for (UUID projectId : projectIds) {
-            roleGuard.requireWriterOrAdminFor(user, projectId);
+        for (var scope : scopes) {
+            roleGuard.requireWriterOrAdminFor(user, scope.getProjectId(), scope.getScopeId());
         }
         return actorId;
+    }
+    private boolean canRead(UUID id) {
+        var scopes = versionHistoryService.sessionScopes(id);
+        return scopes.isEmpty() ? roleGuard.canRead(null, null)
+                : scopes.stream().allMatch(scope -> roleGuard.canRead(scope.getProjectId(), scope.getScopeId()));
     }
 }

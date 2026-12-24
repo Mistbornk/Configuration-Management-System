@@ -5,21 +5,14 @@ vi.mock('../../src/api/changeRequests.js', () => ({
   fetchChangeRequests: vi.fn(),
 }));
 
-vi.mock('../../src/api/projects.js', () => ({
-  fetchProjects: vi.fn(),
-}));
-
-vi.mock('../../src/api/templates.js', () => ({
-  fetchTemplates: vi.fn(),
-}));
+vi.mock('../../src/api/catalog.js', () => ({ fetchCatalogPage: vi.fn(), fetchCatalogSummary: vi.fn() }));
 
 vi.mock('../../src/api/versions.js', () => ({
   fetchSessions: vi.fn(),
 }));
 
 import { fetchChangeRequests } from '../../src/api/changeRequests.js';
-import { fetchProjects } from '../../src/api/projects.js';
-import { fetchTemplates } from '../../src/api/templates.js';
+import { fetchCatalogPage, fetchCatalogSummary } from '../../src/api/catalog.js';
 import { fetchSessions } from '../../src/api/versions.js';
 import { Dashboard } from '../../src/pages/Dashboard.jsx';
 import { PAGES } from '../../src/data/navigation.js';
@@ -66,8 +59,8 @@ const restoreSession = {
 
 function mockSuccessfulLoads(overrides = {}) {
   fetchChangeRequests.mockResolvedValue(overrides.requests ?? [request]);
-  fetchProjects.mockResolvedValue(overrides.projects ?? [project]);
-  fetchTemplates.mockResolvedValue(overrides.templates ?? [template]);
+  fetchCatalogPage.mockResolvedValue({ items: (overrides.projects ?? [project]).map(p => ({ ...p, projectName: p.name, projectCode: p.code, templates: [] })) });
+  fetchCatalogSummary.mockResolvedValue({ projects: (overrides.projects ?? [project]).length, templates: (overrides.templates ?? [template]).length, templatesByType: overrides.templates?.length === 0 ? [] : [{ label: 'Application Config', value: 1 }] });
   fetchSessions.mockResolvedValue(overrides.sessions ?? [directSession, restoreSession]);
 }
 
@@ -126,8 +119,8 @@ describe('Dashboard', () => {
 
   it('surfaces partial load failures while rendering fulfilled data', async () => {
     fetchChangeRequests.mockRejectedValue(new Error('requests unavailable'));
-    fetchProjects.mockResolvedValue([project]);
-    fetchTemplates.mockResolvedValue([template]);
+    fetchCatalogPage.mockResolvedValue({ items: [{ ...project, projectName: project.name, projectCode: project.code, templates: [] }] });
+    fetchCatalogSummary.mockResolvedValue({ projects: 1, templates: 1, templatesByType: [] });
     fetchSessions.mockResolvedValue([{ ...directSession, type: 'custom', title: '', actor: null, changeCount: 0 }]);
 
     render(<Dashboard token="token" onNavigate={vi.fn()} onOpenRequests={vi.fn()} />);

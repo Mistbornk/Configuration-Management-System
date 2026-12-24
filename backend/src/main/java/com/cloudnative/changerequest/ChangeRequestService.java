@@ -135,6 +135,11 @@ public class ChangeRequestService {
     }
 
     @Transactional(readOnly = true)
+    public UUID findScopeId(UUID id) {
+        return require(id).getScopeId();
+    }
+
+    @Transactional(readOnly = true)
     public ChangeRequestDetailResponse detail(UUID id) {
         ChangeRequest request = require(id);
 
@@ -173,9 +178,10 @@ public class ChangeRequestService {
 
     @Transactional
     public ChangeRequestDetailResponse approve(UUID id, UUID approverId, String notes) {
-        ChangeRequest request = require(id);
+        ChangeRequest request = requireForUpdate(id);
         requirePending(request);
         requireReviewer(request, approverId);
+        verifyBaseline(request);
 
         ChangeSession session = versionHistoryService.createSession(
                 ChangeSessionType.cr,
@@ -200,7 +206,7 @@ public class ChangeRequestService {
 
     @Transactional
     public ChangeRequestDetailResponse reject(UUID id, UUID approverId, String notes) {
-        ChangeRequest request = require(id);
+        ChangeRequest request = requireForUpdate(id);
         requirePending(request);
         requireReviewer(request, approverId);
 
@@ -357,13 +363,17 @@ public class ChangeRequestService {
                 }
                 items.add(objectMapper.valueToTree(item));
             }
+            payload.set("baseOverrides", overrideBaseline(request.projectId(), request.scopeId(), request.items()));
             return payload;
         }
 
         if (request.configurationId() == null) {
             throw new ResponseStatusException(BAD_REQUEST, "configurationId is required");
         }
-        configurationService.findTemplateById(request.configurationId());
+        Configuration baseTemplate = configurationService.findTemplateById(request.configurationId());
+        if (request.baseVersion() != null && !request.baseVersion().equals(baseTemplate.getVersion())) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "Template changed; reload before submitting");
+        }
 
         String action = request.action();
         if (!"update".equals(action) && !"delete".equals(action)) {
@@ -371,12 +381,15 @@ public class ChangeRequestService {
         }
 
         ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("baseVersion", baseTemplate.getVersion());
         payload.put("action", action);
         if ("update".equals(action)) {
             ChangeRequestCreateRequest.TemplatePayload template = request.templatePayload();
             if (template == null || template.rawContent() == null || template.rawContent().isBlank()) {
                 throw new ResponseStatusException(BAD_REQUEST, "templatePayload with rawContent is required");
             }
+            JsonNode parsed = configurationContentParser.parse(template.format(), template.rawContent());
+            configurationContentParser.preserveSecrets(parsed, baseTemplate.getParsedContent());
             payload.set("template", objectMapper.valueToTree(template));
         }
         return payload;
@@ -424,6 +437,35 @@ public class ChangeRequestService {
         if (request.getStatus() != ChangeRequestStatus.pending) {
             throw new ResponseStatusException(BAD_REQUEST, "Change request is already " + request.getStatus());
         }
+    }
+
+    private ChangeRequest requireForUpdate(UUID id) {
+        return changeRequestRepository.findLockedById(id)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Change request not found"));
+    }
+
+    private void verifyBaseline(ChangeRequest request) {
+        JsonNode payload = request.getProposedPayload();
+        boolean matches;
+        if (request.getTargetKind() == ChangeRequestTargetKind.template) {
+            Configuration current = configurationRepository.findLockedById(request.getConfigurationId())
+                    .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Template not found"));
+            matches = payload.has("baseVersion") && payload.get("baseVersion").asInt() == current.getVersion();
+        } else {
+            scopeRepository.findLockedById(request.getScopeId())
+                    .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Scope not found"));
+            matches = payload.has("baseOverrides") && payload.get("baseOverrides").equals(
+                    overrideBaseline(request.getProjectId(), request.getScopeId(), overrideItems(request)));
+        }
+        if (!matches) throw new ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                "Configuration changed since this request was opened; review the latest data and open a new request");
+    }
+
+    private JsonNode overrideBaseline(UUID projectId, UUID scopeId, List<ChangeRequestCreateRequest.OverrideItem> items) {
+        ArrayNode result = objectMapper.createArrayNode();
+        for (var item : items) result.add(objectMapper.valueToTree(
+                overrideService.currentState(projectId, scopeId, item.templateId(), item.configKey())));
+        return result;
     }
 
     private void requireReviewer(ChangeRequest request, UUID reviewerId) {
