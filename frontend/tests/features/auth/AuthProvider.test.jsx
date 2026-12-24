@@ -13,6 +13,7 @@ vi.mock('../../../src/features/auth/api/authApi.js', () => ({
 }));
 
 import * as authApi from '../../../src/features/auth/api/authApi.js';
+import { httpRequest } from '../../../src/lib/httpClient.js';
 
 const AUTH_STORAGE_KEY = 'cloud_native_auth_session_v1';
 const SAVED_SESSIONS_KEY = 'cloud_native_auth_saved_sessions_v1';
@@ -233,6 +234,29 @@ describe('AuthProvider', () => {
     fireEvent.click(screen.getByText('logout'));
 
     expect(screen.getByTestId('status')).toHaveTextContent('unauthenticated');
+    expect(screen.getByTestId('saved-count')).toHaveTextContent('0');
+    expect(localStorage.getItem(SAVED_SESSIONS_KEY)).not.toContain('token-alice');
     expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+  });
+
+  it('returns to sign-in when the API rejects the current token, but not an older one', async () => {
+    authApi.login.mockResolvedValue(authResponse('token-alice', 'alice'));
+    authApi.roleOptions.mockResolvedValue({ roles: ['reader'], projects: [], scopes: [] });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false, status: 401, headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ message: 'Unauthorized' }),
+    }));
+    try {
+      render(<AuthProvider><TestConsumer /></AuthProvider>);
+      fireEvent.click(await screen.findByText('login'));
+      await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('alice'));
+
+      await expect(httpRequest('/api/projects', { token: 'previous-account' })).rejects.toThrow('Unauthorized');
+      expect(screen.getByTestId('user')).toHaveTextContent('alice');
+      await expect(httpRequest('/api/projects', { token: 'token-alice' })).rejects.toThrow('Unauthorized');
+      await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('unauthenticated'));
+      expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

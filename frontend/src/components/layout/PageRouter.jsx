@@ -37,7 +37,7 @@ export function PageRouter({
   onCloneProject,
   onUpdateProject,
   onDeleteProject,
-  onUpdateProjectTemplates,
+  onProposeProjectTemplates,
   onAddProjectScope,
   onRemoveProjectScope,
   onCreateOverrideRequest,
@@ -96,7 +96,6 @@ export function PageRouter({
           templateTypes={templateTypes}
           templateTypesError={templateTypesError}
           projects={projects}
-          setProjects={setProjects}
           setNotification={setNotification}
           onOpenImpact={onOpenImpact}
           onProposeChange={onProposeChange}
@@ -125,7 +124,7 @@ export function PageRouter({
           onCloneProject={onCloneProject}
           onUpdateProject={onUpdateProject}
           onDeleteProject={onDeleteProject}
-          onUpdateProjectTemplates={onUpdateProjectTemplates}
+          onProposeProjectTemplates={onProposeProjectTemplates}
           onUpdateTemplate={onUpdateTemplate}
           onDeleteTemplate={onDeleteTemplate}
           onFetchTemplateImpact={fetchTemplateImpact}
@@ -159,7 +158,6 @@ export function PageRouter({
           token={token}
           setNotification={setNotification}
           canRestore={canWrite}
-          onRollbackComplete={onConfigDataChanged}
         />
       );
     case PAGES.EXPORTS:

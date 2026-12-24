@@ -15,7 +15,6 @@ import {
   normalizeProject,
   removeProjectScope,
   updateProject,
-  updateProjectTemplates,
 } from '../../src/api/projects.js';
 
 const projectResponse = {
@@ -67,7 +66,6 @@ describe('projects api', () => {
 
     await createProject({ projectCode: 'new-api', projectName: 'New API', templateSelections: ['tpl-1'] }, 'token-2');
     await updateProject('project-1', { projectCode: 'core-api', projectName: 'Core Platform' }, 'token-3');
-    await updateProjectTemplates('project-1', ['tpl-2'], 'token-4');
     await cloneProject('project-1', {
       projectCode: 'core-api-copy',
       projectName: 'Core API Copy',
@@ -79,10 +77,9 @@ describe('projects api', () => {
 
     expect(httpRequest).toHaveBeenNthCalledWith(1, '/api/projects', expect.objectContaining({ method: 'POST', token: 'token-2' }));
     expect(httpRequest).toHaveBeenNthCalledWith(2, '/api/projects/project-1', expect.objectContaining({ method: 'PATCH', token: 'token-3' }));
-    expect(httpRequest).toHaveBeenNthCalledWith(3, '/api/projects/project-1/templates', expect.objectContaining({ method: 'PUT', token: 'token-4' }));
-    expect(httpRequest).toHaveBeenNthCalledWith(4, '/api/projects/project-1/clone', expect.objectContaining({ method: 'POST', token: 'token-5' }));
-    expect(httpRequest).toHaveBeenNthCalledWith(5, '/api/projects/project-1/scopes', expect.objectContaining({ method: 'POST', token: 'token-6' }));
-    expect(httpRequest).toHaveBeenNthCalledWith(6, '/api/projects/project-1/scopes/scope-1', expect.objectContaining({ method: 'DELETE', token: 'token-7' }));
+    expect(httpRequest).toHaveBeenNthCalledWith(3, '/api/projects/project-1/clone', expect.objectContaining({ method: 'POST', token: 'token-5' }));
+    expect(httpRequest).toHaveBeenNthCalledWith(4, '/api/projects/project-1/scopes', expect.objectContaining({ method: 'POST', token: 'token-6' }));
+    expect(httpRequest).toHaveBeenNthCalledWith(5, '/api/projects/project-1/scopes/scope-1', expect.objectContaining({ method: 'DELETE', token: 'token-7' }));
   });
 
   it('deleteProject calls the delete endpoint without expecting a response body', async () => {

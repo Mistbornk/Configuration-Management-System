@@ -5,11 +5,16 @@
 - Public registration grants only a global reader role. Administrative role assignment requires an existing admin; self-service privilege escalation and the weak default admin shortcut are removed. Non-admin role-options responses contain no project/scope catalog.
 - Project reads, scope configuration, exports, change requests and history check project/scope bindings. A scoped writer cannot edit the whole project or a global template.
 - Non-admin JSON configuration/template/override/history responses redact sensitive keys and raw content. Templates and configurations preserve existing masked values during editing; override writes reject mask placeholders. Redaction uses key-name heuristics, not a secrets vault or encryption-at-rest guarantee.
-- Apply to Project persists template selections, preserving other template types. Partial failures stay visible. Key Impact opens a persisted change request using the selected source template and its base version.
+- Restoring an earlier version and changing the templates of a project go through a change request like every other change; the direct endpoints were removed. Rights are checked on what the restored session changed, not on ids sent by the client. An approved restore appears in the version history linked to its request; a selection change is recorded by the request itself.
+- Apply to Project opens one change request per project, preserving other template types. Partial failures stay visible and only the failed projects remain selected. Key Impact opens a persisted change request using the selected source template and its base version.
 - Project creation only offers supported fields. Factory/environment scopes are added after creation. Unsupported owner selection is removed.
 - Search activity comes from version sessions; empty API responses no longer insert UI sample projects or templates. Flyway demo seed records still exist in the database.
+- A factory/environment scope without its own template selections inherits those of the project's default scope, in the configuration view, exports, impact analysis and template counts. Overrides stay specific to each scope.
+- Projects and scopes that have change requests or override history cannot be deleted (409), because those are audit records. Otherwise their overrides, rendered output and scoped role assignments are removed with them.
+- Masked secrets inside lists are matched to the item they came from. When items were changed so that this is ambiguous, the request is rejected and the secret has to be entered again. New documents and override requests that contain the mask placeholder are rejected as well.
+- The last active administrator cannot give up the admin role (409). The creator of a configuration or template is always the signed-in user.
 - YAML import uses the backend parser, including arrays and quoted scalars. Import preview and save share parsing semantics.
-- Approvals lock the request and target, validate the original template version or override state, and return conflicts instead of overwriting newer work. V13 adds optimistic lock columns. Existing pending requests without baseline metadata must be reopened.
+- Approvals lock the request and target, validate the original template version or override state, and return conflicts instead of overwriting newer work. V13 adds optimistic lock columns and V14 the request kinds for restores and template selections. Existing pending requests without baseline metadata must be reopened.
 
 ## First administrator
 

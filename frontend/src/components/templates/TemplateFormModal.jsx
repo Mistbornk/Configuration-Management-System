@@ -28,6 +28,8 @@ export function TemplateFormModal({ mode = 'create', initialTemplate = null, onC
   const initialRawContent = initialTemplate
     ? formatConfigContent(initialTemplate.format, initialTemplate.rawContent, initialTemplate.parsedContent)
     : serializeTemplateShape(initialShape, initialFormat);
+  // Kept from when the form opened, because the content is too; a refresh must not raise it.
+  const [baseVersion] = useState(initialTemplate?.version);
   const [name, setName] = useState(initialTemplate?.name ?? '');
   const [format, setFormat] = useState(initialFormat);
   const [templateTypeId, setTemplateTypeId] = useState(initialTypeId);
@@ -48,6 +50,7 @@ export function TemplateFormModal({ mode = 'create', initialTemplate = null, onC
     try {
       await onSubmit({
         id: initialTemplate?.id,
+        version: baseVersion,
         name: name.trim(),
         format,
         templateTypeId,

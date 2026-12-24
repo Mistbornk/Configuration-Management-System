@@ -18,24 +18,6 @@ export async function fetchSessionDetail(id, token) {
   return normalizeSessionDetail(detail);
 }
 
-export async function rollbackSession(id, notes, token) {
-  return httpRequest(`/api/versions/sessions/${id}/rollback`, {
-    method: 'POST',
-    token,
-    headers: { Accept: 'application/json' },
-    body: { notes: notes ?? null },
-  });
-}
-
-export async function restoreSession(id, target, notes, token) {
-  return httpRequest(`/api/versions/sessions/${id}/restore`, {
-    method: 'POST',
-    token,
-    headers: { Accept: 'application/json' },
-    body: { target, notes: notes ?? null },
-  });
-}
-
 export function activitySummary(sessions, withinHours = 24) {
   const cutoff = Date.now() - withinHours * 3600 * 1000;
   const recent = sessions.filter((session) => {

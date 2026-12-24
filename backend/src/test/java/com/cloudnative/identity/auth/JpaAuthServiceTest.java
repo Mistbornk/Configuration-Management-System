@@ -190,6 +190,9 @@ class JpaAuthServiceTest {
         when(userAccountRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         when(roleSelectionValidator.validateAndResolve(request.roleSelections())).thenReturn(resolvedSelections);
         when(userRoleAssignmentRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(userRoleAssignmentRepository.findLockedByRole(UserRole.admin)).thenReturn(List.of(
+                new UserRoleAssignment(user, UserRole.admin, null, null),
+                new UserRoleAssignment(user(TARGET_USER_ID, "bob", true, null), UserRole.admin, null, null)));
 
         AuthProfileResponse response = service().updateCurrentUserRoles(USER_ID, request);
 
@@ -265,6 +268,26 @@ class JpaAuthServiceTest {
         verify(userRoleAssignmentRepository).deleteAllByUserId(TARGET_USER_ID);
         assertThat(response.user().username()).isEqualTo("bob");
         assertThat(response.roles()).extracting(role -> role.role()).containsExactly(UserRole.approver);
+    }
+
+    @Test
+    void lastActiveAdminCannotBeDemoted() {
+        UserAccount admin = user(USER_ID, "alice", true, null);
+        UserAccount inactive = user(TARGET_USER_ID, "bob", false, null);
+        UpdateRolesRequest request = new UpdateRolesRequest(List.of(new RoleSelectionRequest(UserRole.writer, null, null)));
+        when(userRoleAssignmentRepository.existsByUserIdAndRole(USER_ID, UserRole.admin)).thenReturn(true);
+        when(userAccountRepository.findById(USER_ID)).thenReturn(Optional.of(admin));
+        when(roleSelectionValidator.validateAndResolve(any())).thenReturn(List.of(
+                new RoleSelectionValidator.ResolvedRoleSelection(UserRole.writer, null, null)));
+        when(userRoleAssignmentRepository.findLockedByRole(UserRole.admin)).thenReturn(List.of(
+                new UserRoleAssignment(admin, UserRole.admin, null, null),
+                new UserRoleAssignment(inactive, UserRole.admin, null, null)));
+
+        assertThatThrownBy(() -> service().updateCurrentUserRoles(USER_ID, request))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("409");
+        assertThatThrownBy(() -> service().updateUserRolesAsAdmin(USER_ID, USER_ID, request))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("409");
+        verify(userRoleAssignmentRepository, org.mockito.Mockito.never()).deleteAllByUserId(any());
     }
 
     private UserAccount user(UUID id, String username, boolean active, LocalDateTime lastLoginAt) {

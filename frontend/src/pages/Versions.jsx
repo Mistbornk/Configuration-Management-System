@@ -1,10 +1,12 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
-import { fetchSessions, fetchSessionDetail, activitySummary, restoreSession } from '../api/versions.js';
+import { fetchSessions, fetchSessionDetail, activitySummary } from '../api/versions.js';
+import { proposeRestore } from '../api/workspace.js';
+import { PAGES } from '../data/navigation.js';
 import { SectionHeader, Card } from '../components/ui/index.js';
 import { ActivitySummaryLine, FilterRow, Timeline } from '../components/versions/VersionTimeline.jsx';
 import { Inspector } from '../components/versions/VersionInspector.jsx';
 
-export function Versions({ onNavigate, token, setNotification, canRestore = false, onRollbackComplete }) {
+export function Versions({ onNavigate, token, setNotification, canRestore = false }) {
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [sessions, setSessions] = useState([]);
@@ -79,34 +81,19 @@ export function Versions({ onNavigate, token, setNotification, canRestore = fals
   }, [query, typeFilter, sessions]);
 
   const handleRestore = useCallback(
-    async (sessionId, target) => {
+    async (session, target) => {
       setRestorePending(target);
       try {
-        const result = await restoreSession(sessionId, target, null, token);
-        let refreshFailed = false;
-        try {
-          await onRollbackComplete?.();
-        } catch (refreshError) {
-          refreshFailed = true;
-          setNotification?.(`Version restored, but related data failed to refresh: ${refreshError.message}`);
-        }
-        if (!refreshFailed) {
-          setNotification?.(
-            result?.changed === false
-              ? result.message ?? 'Already matches selected version'
-              : 'Version restored successfully',
-          );
-        }
-        await loadSessions();
-        const detail = await fetchSessionDetail(sessionId, token);
-        setSelectedDetail(detail);
+        await proposeRestore(session, target, token);
+        setNotification?.('Change request opened — pending review.');
+        onNavigate?.(PAGES.REQUESTS);
       } catch (err) {
-        setNotification?.(`Restore failed: ${err.message}`);
+        setNotification?.(`Could not request the restore: ${err.message}`);
       } finally {
         setRestorePending(null);
       }
     },
-    [token, loadSessions, setNotification, onRollbackComplete],
+    [token, setNotification, onNavigate],
   );
 
   const openDetails = useCallback((id) => {
@@ -122,7 +109,7 @@ export function Versions({ onNavigate, token, setNotification, canRestore = fals
       <div className="space-y-5">
         <SectionHeader
           title="Versions / Audit"
-          description="Every config change — click a row to see the diff and roll back."
+          description="Every config change — click a row to see the diff or request a restore."
         />
         <Card className="p-8 text-center text-sm text-slate-500">
           Loading change history...
@@ -136,7 +123,7 @@ export function Versions({ onNavigate, token, setNotification, canRestore = fals
       <div className="space-y-5">
         <SectionHeader
           title="Versions / Audit"
-          description="Every config change — click a row to see the diff and roll back."
+          description="Every config change — click a row to see the diff or request a restore."
         />
         <Card className="p-8 text-center text-sm text-rose-600">
           Failed to load change history: {error}
@@ -149,7 +136,7 @@ export function Versions({ onNavigate, token, setNotification, canRestore = fals
     <div className="space-y-5">
       <SectionHeader
         title="Versions / Audit"
-        description="Every config change — click a row to see the diff and roll back."
+        description="Every config change — click a row to see the diff or request a restore."
       />
 
       <ActivitySummaryLine counts={summary.counts} withinHours={summary.withinHours} />

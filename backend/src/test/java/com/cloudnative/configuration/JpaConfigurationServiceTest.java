@@ -30,6 +30,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class JpaConfigurationServiceTest {
+    private static final UUID ACTOR_ID = UUID.fromString("abababab-abab-abab-abab-abababababab");
     @Mock
     private ConfigurationRepository configurationRepository;
 
@@ -82,14 +83,14 @@ class JpaConfigurationServiceTest {
                 "core-api.yaml",
                 ConfigurationFormat.yaml,
                 "db:\n  timeout: 30s",
-                ConfigurationStatus.active,
-                null
+                ConfigurationStatus.active
         );
         when(configurationRepository.save(any(Configuration.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        Configuration saved = service().create(request);
+        Configuration saved = service().create(request, ACTOR_ID);
 
         assertThat(saved.getKind()).isEqualTo(ConfigurationKind.configuration);
+        assertThat(saved.getCreatedBy()).isEqualTo(ACTOR_ID);
         verify(configurationRepository).save(any(Configuration.class));
     }
 
@@ -99,13 +100,12 @@ class JpaConfigurationServiceTest {
                 "db-base.yaml",
                 ConfigurationFormat.yaml,
                 "db:\n  timeout: 30s",
-                TEMPLATE_TYPE_ID,
-                null
+                TEMPLATE_TYPE_ID
         );
         when(templateTypeRepository.findById(TEMPLATE_TYPE_ID)).thenReturn(Optional.of(templateType()));
         when(configurationRepository.save(any(Configuration.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        Configuration saved = service().createTemplate(request);
+        Configuration saved = service().createTemplate(request, ACTOR_ID);
 
         assertThat(saved.getKind()).isEqualTo(ConfigurationKind.template);
         assertThat(saved.getTemplateType().getCode()).isEqualTo("db");
@@ -119,11 +119,10 @@ class JpaConfigurationServiceTest {
                 "db-base.properties",
                 ConfigurationFormat.properties,
                 "db.timeout=30s",
-                TEMPLATE_TYPE_ID,
-                null
+                TEMPLATE_TYPE_ID
         );
 
-        assertThatThrownBy(() -> service().createTemplate(request))
+        assertThatThrownBy(() -> service().createTemplate(request, ACTOR_ID))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("Template format must be yaml or json");
     }
@@ -279,5 +278,20 @@ class JpaConfigurationServiceTest {
         assertThatThrownBy(() -> service().applyTemplateDelete(id, UUID.randomUUID(), UUID.randomUUID()))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("Template is used by one or more projects");
+    }
+
+    @Test
+    void newDocumentsRejectMaskedPlaceholders() {
+        String masked = "password: '" + SecretMaskingService.MASK + "'";
+        when(templateTypeRepository.findById(TEMPLATE_TYPE_ID)).thenReturn(Optional.of(templateType()));
+        var template = new TemplateCreateRequest("db.yaml", ConfigurationFormat.yaml, masked, TEMPLATE_TYPE_ID);
+        var configuration = new ConfigurationCreateRequest(
+                "db.yaml", ConfigurationFormat.yaml, masked, ConfigurationStatus.active);
+        JpaConfigurationService service = service();
+
+        assertThatThrownBy(() -> service.createTemplate(template, ACTOR_ID))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
+        assertThatThrownBy(() -> service.create(configuration, ACTOR_ID))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
     }
 }

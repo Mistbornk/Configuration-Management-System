@@ -7,12 +7,12 @@ vi.mock('../../src/api/versions.js', async (importOriginal) => {
     ...actual,
     fetchSessions: vi.fn(),
     fetchSessionDetail: vi.fn(),
-    restoreSession: vi.fn(),
   };
 });
 
 vi.mock('../../src/api/changeRequests.js', () => ({
   addChangeRequestComment: vi.fn(),
+  createChangeRequest: vi.fn(),
   approveChangeRequest: vi.fn(),
   fetchChangeRequestDetail: vi.fn(),
   fetchChangeRequests: vi.fn(),
@@ -24,7 +24,7 @@ vi.mock('../../src/api/exports.js', () => ({
   previewExport: vi.fn(),
 }));
 
-import { fetchChangeRequestDetail, fetchChangeRequests } from '../../src/api/changeRequests.js';
+import { createChangeRequest, fetchChangeRequestDetail, fetchChangeRequests } from '../../src/api/changeRequests.js';
 import { previewExport } from '../../src/api/exports.js';
 import { fetchSessionDetail, fetchSessions } from '../../src/api/versions.js';
 import { Admin } from '../../src/pages/Admin.jsx';
@@ -184,7 +184,6 @@ describe('coverage-oriented page rendering', () => {
         canRestore
         onNavigate={onNavigate}
         setNotification={vi.fn()}
-        onRollbackComplete={vi.fn()}
       />,
     );
 
@@ -199,6 +198,15 @@ describe('coverage-oriented page rendering', () => {
     fireEvent.click(screen.getByText('Updated timeout'));
 
     await waitFor(() => expect(fetchSessionDetail).toHaveBeenCalledWith('session-1', 'token'));
+
+    // Restoring only opens a request, then shows where it is waiting for review.
+    createChangeRequest.mockResolvedValue({ id: 'request-1' });
+    fireEvent.click(await screen.findByTitle(/Request the values from before this change|Proposes historical values/));
+    await waitFor(() => expect(onNavigate).toHaveBeenCalledWith('Requests'));
+    expect(createChangeRequest).toHaveBeenCalledWith(expect.objectContaining({
+      targetKind: 'restore', sourceSessionId: 'session-1', restoreTarget: 'before',
+    }), 'token');
+
     fireEvent.click(screen.getByRole('button', { name: /Hide details/i }));
     expect(screen.getByRole('button', { name: /Show details/i })).toBeInTheDocument();
   });

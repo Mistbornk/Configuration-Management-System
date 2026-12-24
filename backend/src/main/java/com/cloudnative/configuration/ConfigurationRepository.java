@@ -23,13 +23,13 @@ public interface ConfigurationRepository extends JpaRepository<Configuration, UU
     @EntityGraph(attributePaths = "templateType")
     Optional<Configuration> findByIdAndKindAndDeletedAtIsNull(UUID id, ConfigurationKind kind);
 
-    Optional<Configuration> findFirstByKindAndTemplateType_IdAndStatusOrderByCreatedAtAsc(
+    Optional<Configuration> findFirstByKindAndTemplateType_IdAndStatusAndDeletedAtIsNullOrderByCreatedAtAsc(
             ConfigurationKind kind,
             UUID templateTypeId,
             ConfigurationStatus status
     );
 
-    Optional<Configuration> findFirstByKindAndTemplateType_IdOrderByCreatedAtAsc(
+    Optional<Configuration> findFirstByKindAndTemplateType_IdAndDeletedAtIsNullOrderByCreatedAtAsc(
             ConfigurationKind kind,
             UUID templateTypeId
     );

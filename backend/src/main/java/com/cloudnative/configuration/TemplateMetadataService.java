@@ -33,12 +33,12 @@ public class TemplateMetadataService {
         }
 
         Configuration baseline = configurationRepository
-                .findFirstByKindAndTemplateType_IdAndStatusOrderByCreatedAtAsc(
+                .findFirstByKindAndTemplateType_IdAndStatusAndDeletedAtIsNullOrderByCreatedAtAsc(
                         ConfigurationKind.template,
                         templateType.getId(),
                         ConfigurationStatus.active
                 )
-                .or(() -> configurationRepository.findFirstByKindAndTemplateType_IdOrderByCreatedAtAsc(
+                .or(() -> configurationRepository.findFirstByKindAndTemplateType_IdAndDeletedAtIsNullOrderByCreatedAtAsc(
                         ConfigurationKind.template,
                         templateType.getId()
                 ))

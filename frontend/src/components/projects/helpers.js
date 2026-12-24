@@ -1,4 +1,7 @@
+import { getConfigValue, replaceConfigValue } from '../../lib/configPath.js';
 
+// The API returns this instead of a secret the user may not see.
+export const SECRET_MASK = '********************';
 export const DEFAULT_ENVIRONMENTS = ['Development', 'Staging', 'Production'];
 
 export function parseOverrideValue(value) {
@@ -42,6 +45,8 @@ export function parseDisplayValue(value) {
 }
 
 export function setValueAtPath(root, path, value) {
+  if (replaceConfigValue(root, path, value)) return;
+
   const segments = parseConfigPath(path);
   if (!segments.length) return;
 
@@ -99,7 +104,8 @@ export function normalizeProjectTemplateForModal(section, templates = []) {
     templateName: section.templateName ?? sourceTemplate.name,
     format: section.format ?? sourceTemplate.format,
     status: section.status ?? sourceTemplate.status ?? 'active',
-    version: section.version ?? sourceTemplate.version ?? 1,
+    // Must belong to the content above: edits send it as the version they are based on.
+    version: section.version ?? (section.rawContent === undefined ? sourceTemplate.version : undefined),
     updatedAt: section.updatedAt ?? sourceTemplate.updatedAt,
     rawContent: section.rawContent ?? sourceTemplate.rawContent ?? '',
     parsedContent: section.parsedContent ?? sourceTemplate.parsedContent ?? {},
@@ -152,13 +158,7 @@ export function buildTemplateModalKeys(template) {
 }
 
 export function getValueAtPath(root, path) {
-  if (!root || !path) return '-';
-  let current = root;
-  for (const segment of parseConfigPath(path)) {
-    current = current?.[segment];
-    if (current === undefined || current === null) return '-';
-  }
-  return formatProjectValue(current);
+  return formatProjectValue(getConfigValue(root, path));
 }
 
 export function formatProjectValue(value) {

@@ -7,7 +7,6 @@ import com.cloudnative.project.dto.ProjectCreateRequest;
 import com.cloudnative.project.dto.ProjectResponse;
 import com.cloudnative.project.dto.ProjectScopeConfigResponse;
 import com.cloudnative.project.dto.ProjectScopeCreateRequest;
-import com.cloudnative.project.dto.ProjectTemplateSelectionRequest;
 import com.cloudnative.project.dto.ProjectUpdateRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -18,7 +17,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -68,16 +66,6 @@ public class ProjectController {
     ) {
         roleGuard.requireRead(projectId, scopeId);
         return projectCompositionService.findScopeConfig(projectId, scopeId);
-    }
-
-    @PutMapping("/{id}/templates")
-    public ProjectResponse updateTemplates(
-            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
-            @PathVariable UUID id,
-            @RequestBody ProjectTemplateSelectionRequest request
-    ) {
-        roleGuard.requireWriterOrAdminFor(authenticatedUser, id);
-        return projectCompositionService.updateTemplates(id, request);
     }
 
     @PatchMapping("/{id}")
@@ -139,6 +127,7 @@ public class ProjectController {
         boolean entireProject = roleGuard.canRead(project.id(), null);
         return new ProjectResponse(project.id(), project.projectCode(), project.projectName(), project.createdAt(),
                 entireProject ? project.templates() : List.of(),
+                entireProject ? project.defaultTemplateIds() : List.of(),
                 entireProject ? project.missingTemplateTypes() : List.of(),
                 project.scopes().stream().filter(scope -> roleGuard.canRead(project.id(), scope.id())).toList());
     }

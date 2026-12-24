@@ -154,7 +154,7 @@ function renderProjects(overrides = {}) {
     onCloneProject: vi.fn().mockResolvedValue({ ...project, id: 'clone-1', name: 'Clone Project' }),
     onUpdateProject: vi.fn().mockResolvedValue({ ...project, name: 'AI Agent Renamed' }),
     onDeleteProject: vi.fn().mockResolvedValue(undefined),
-    onUpdateProjectTemplates: vi.fn().mockResolvedValue(undefined),
+    onProposeProjectTemplates: vi.fn().mockResolvedValue(undefined),
     onAddProjectScope: vi.fn().mockResolvedValue(undefined),
     onRemoveProjectScope: vi.fn().mockResolvedValue(undefined),
     sites: [{ id: 'site-us', siteName: 'US-West-12' }, { id: 'site-eu', siteName: 'EU-Central-2' }],

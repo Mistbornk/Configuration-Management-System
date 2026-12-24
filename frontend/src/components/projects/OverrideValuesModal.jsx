@@ -2,12 +2,16 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import scrollbar from '../../styles/scrollbar.module.css';
-import { parseOverrideValue } from './helpers.js';
+import { parseOverrideValue, SECRET_MASK } from './helpers.js';
+
+function isMasked(item) {
+  return item.defaultValue === SECRET_MASK;
+}
 
 export function OverrideValuesModal({ project, scope, section, keys, onClose, onSubmit }) {
   const [selectedKeys, setSelectedKeys] = useState(() => new Set());
   const [valuesByKey, setValuesByKey] = useState(() => (
-    Object.fromEntries(keys.map((item) => [item.key, item.defaultValue ?? '']))
+    Object.fromEntries(keys.map((item) => [item.key, isMasked(item) ? '' : item.defaultValue ?? '']))
   ));
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -19,7 +23,10 @@ export function OverrideValuesModal({ project, scope, section, keys, onClose, on
       configKey: item.key,
       value: parseOverrideValue(valuesByKey[item.key]),
     }));
-  const canSubmit = selectedItems.length > 0 && !submitting;
+  const secretMissing = keys.some((item) => (
+    selectedKeys.has(item.key) && isMasked(item) && !valuesByKey[item.key].trim()
+  ));
+  const canSubmit = selectedItems.length > 0 && !secretMissing && !submitting;
 
   const toggleKey = (key) => {
     setSelectedKeys((current) => {
@@ -109,6 +116,8 @@ export function OverrideValuesModal({ project, scope, section, keys, onClose, on
                       [item.key]: event.target.value,
                     }))}
                     disabled={!checked}
+                    aria-label={`Override value for ${item.key}`}
+                    placeholder={isMasked(item) ? 'Enter a new secret value' : undefined}
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-50 disabled:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
                   />
                 </div>

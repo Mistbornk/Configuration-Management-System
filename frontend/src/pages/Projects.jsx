@@ -34,7 +34,7 @@ export function Projects({
   onCloneProject,
   onUpdateProject,
   onDeleteProject,
-  onUpdateProjectTemplates,
+  onProposeProjectTemplates,
   onUpdateTemplate,
   onDeleteTemplate,
   onFetchTemplateImpact,
@@ -502,7 +502,7 @@ export function Projects({
               onSelectEnv={handleSelectEnv}
               canManageProject={canCreateProject}
               onRequestEditProject={onUpdateProject ? setEditingProject : null}
-              onRequestEditTemplates={onUpdateProjectTemplates ? (project) => onPrepareReferences(() => setEditingTemplatesFor(project)) : null}
+              onRequestEditTemplates={onProposeProjectTemplates ? (project) => onPrepareReferences(() => setEditingTemplatesFor(project)) : null}
               onRequestDeleteProject={onDeleteProject ? setDeletingProject : null}
               factoryScopes={factoryScopes}
               scopeMutating={scopeMutating}
@@ -634,13 +634,13 @@ export function Projects({
           />
         ) : null}
 
-        {editingTemplatesFor && onUpdateProjectTemplates && canCreateProject ? (
+        {editingTemplatesFor && onProposeProjectTemplates && canCreateProject ? (
           <EditTemplatesModal
             project={editingTemplatesFor}
             templates={allTemplates}
             onClose={() => setEditingTemplatesFor(null)}
             onSave={async (templateIds) => {
-              await onUpdateProjectTemplates(editingTemplatesFor.id, templateIds);
+              await onProposeProjectTemplates(editingTemplatesFor, templateIds);
               setEditingTemplatesFor(null);
             }}
           />

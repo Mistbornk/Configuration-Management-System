@@ -203,6 +203,7 @@ class ChangeRequestServiceTest {
                 userRoleAssignmentRepository,
                 scopeRepository,
                 projectRepository,
+                org.mockito.Mockito.mock(com.cloudnative.project.ProjectCompositionService.class),
                 objectMapper
         );
     }

@@ -37,8 +37,8 @@ public class ConfigurationController {
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @Valid @RequestBody ConfigurationCreateRequest request
     ) {
-        roleGuard.requireWriterOrAdmin(authenticatedUser);
-        ConfigurationResponse response = ConfigurationResponse.from(configurationService.create(request));
+        UUID actorId = roleGuard.requireWriterOrAdmin(authenticatedUser);
+        ConfigurationResponse response = ConfigurationResponse.from(configurationService.create(request, actorId));
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 

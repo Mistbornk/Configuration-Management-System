@@ -1,7 +1,7 @@
 import { usePagedCatalog } from './hooks/usePagedCatalog.js';
 import { CatalogControls } from './components/layout/CatalogControls.jsx';
 import { PageLoadBoundary } from './components/layout/PageLoadBoundary.jsx';
-import { proposeKeyChange } from './api/workspace.js';
+import { proposeKeyChange, proposeTemplateSelections } from './api/workspace.js';
 import { useEffect, useMemo, useState, Suspense } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Sidebar } from './components/layout/Sidebar.jsx';
@@ -25,7 +25,6 @@ import {
   fetchProjects,
   removeProjectScope,
   updateProject,
-  updateProjectTemplates,
 } from './api/projects.js';
 import { fetchEnvironments, fetchSites } from './api/scopeReferences.js';
 import { PAGES, navGroups } from './data/navigation.js';
@@ -180,7 +179,7 @@ export default function PrototypeUI() {
       {
         targetKind: 'template',
         configurationId: payload.id,
-        baseVersion: (references?.templates ?? templates).find((template) => template.id === payload.id)?.version,
+        baseVersion: payload.version,
         title: `Update template: ${payload.name}`,
         reason: payload.reason ?? '',
         action: 'update',
@@ -258,11 +257,12 @@ export default function PrototypeUI() {
     setNotification(target ? `Project "${target.name}" deleted.` : 'Project deleted.');
   };
 
-  const handleUpdateProjectTemplates = async (projectId, templateSelections) => {
-    const updated = await updateProjectTemplates(projectId, templateSelections, token);
-    replaceProject(updated);
-    setNotification(`Templates updated for "${updated.name}".`);
-    return updated;
+  const handleProposeProjectTemplates = async (project, templateIds) => {
+    const changeRequest = await proposeTemplateSelections(
+      project, templateIds, `Change templates of ${project.name}`, token);
+    setNotification('Change request opened — pending review.');
+    setActivePage(PAGES.REQUESTS);
+    return changeRequest;
   };
 
   const handleAddProjectScope = async (projectId, payload) => {
@@ -392,7 +392,7 @@ export default function PrototypeUI() {
                 onCloneProject={handleCloneProject}
                 onUpdateProject={handleUpdateProject}
                 onDeleteProject={handleDeleteProject}
-                onUpdateProjectTemplates={handleUpdateProjectTemplates}
+                onProposeProjectTemplates={handleProposeProjectTemplates}
                 onAddProjectScope={handleAddProjectScope}
                 onRemoveProjectScope={handleRemoveProjectScope}
                 onCreateOverrideRequest={handleCreateOverrideRequest}

@@ -6,7 +6,7 @@ export function EditTemplatesModal({ project, templates, onClose, onSave }) {
   const initialIds = useMemo(() => new Set(
     (project.templateSelections ?? [])
       .map((selection) => selection.templateId)
-      .filter(Boolean),
+      .filter((id) => id && (project.defaultTemplateIds?.includes(id) ?? true)),
   ), [project]);
 
   const [picked, setPicked] = useState(initialIds);
@@ -46,7 +46,7 @@ export function EditTemplatesModal({ project, templates, onClose, onSave }) {
     try {
       await onSave(Array.from(picked));
     } catch (err) {
-      setError(err?.message ?? 'Failed to update templates.');
+      setError(err?.message ?? 'Failed to open the change request.');
     } finally {
       setSubmitting(false);
     }
@@ -56,7 +56,7 @@ export function EditTemplatesModal({ project, templates, onClose, onSave }) {
     <ModalShell
       icon={Layers}
       title={`Edit Templates — ${project.name}`}
-      description="Pick one template per type. Changes apply to the default project scope."
+      description="Pick one template per type. Once approved, changes apply to the default scope and to every scope without its own templates."
       onClose={onClose}
       widthClass="w-[min(720px,92vw)]"
       footer={
@@ -76,7 +76,7 @@ export function EditTemplatesModal({ project, templates, onClose, onSave }) {
                 : 'bg-slate-200 text-slate-500 cursor-not-allowed'
             }`}
           >
-            <Save size={14} /> {submitting ? 'Saving...' : `Save (${picked.size} selected)`}
+            <Save size={14} /> {submitting ? 'Opening...' : `Open change request (${picked.size} selected)`}
           </button>
         </>
       }

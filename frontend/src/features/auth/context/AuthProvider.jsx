@@ -1,5 +1,6 @@
 import { createContext, useCallback, useEffect, useMemo, useState } from 'react';
 import * as authApi from '../api/authApi.js';
+import { onSessionRejected } from '../../../lib/httpClient.js';
 
 const STORAGE_KEY = 'cloud_native_auth_session_v1';
 const SAVED_SESSIONS_KEY = 'cloud_native_auth_saved_sessions_v1';
@@ -366,8 +367,23 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(() => {
     clearSession();
+    if (state.token) {
+      removeSavedSessionByToken(state.token);
+    }
     setState(unauthenticatedState());
-  }, []);
+  }, [removeSavedSessionByToken, state.token]);
+
+  // An expired token ends the session, unless the user has switched to another account meanwhile.
+  useEffect(() => {
+    if (!state.token) {
+      return undefined;
+    }
+    return onSessionRejected((token) => {
+      if (token === state.token) {
+        logout();
+      }
+    });
+  }, [logout, state.token]);
 
   const value = useMemo(
     () => ({

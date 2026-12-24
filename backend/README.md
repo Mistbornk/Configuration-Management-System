@@ -53,6 +53,13 @@ GET    /api/templates/{id}/impact
 Template 的修改與刪除走 `/api/change-requests` 建立及審核流程，
 目前沒有直接的 `PUT /api/templates/{id}` 或 `DELETE /api/templates/{id}`。
 
+變更申請的 `targetKind` 有四種，都要由 approver 或 admin 核准後才會套用：
+
+- `template`：修改或刪除範本。
+- `override`：修改專案 scope 的覆寫值。
+- `restore`：還原某次變更之前或之後的值（`sourceSessionId`、`restoreTarget`）。
+- `selection`：更換專案預設 scope 的範本（`projectId`、`templateSelections`、`baseTemplateSelections`）。
+
 Project API:
 
 ```text
@@ -61,7 +68,6 @@ POST /api/projects
 GET /api/projects/{id}
 PATCH /api/projects/{id}
 DELETE /api/projects/{id}
-PUT /api/projects/{id}/templates
 POST /api/projects/{id}/clone
 POST /api/projects/{id}/scopes
 DELETE /api/projects/{projectId}/scopes/{scopeId}
@@ -72,10 +78,10 @@ GET /api/projects/{projectId}/scopes/{scopeId}/config
 
 - `/api/auth`：註冊、登入、目前使用者、角色及管理員使用者管理。
 - `/api/change-requests`：新增、查詢、approve/reject 及留言。
-- `/api/versions/sessions`：歷史紀錄、rollback 及 restore。
+- `/api/versions/sessions`：歷史紀錄（唯讀）；還原請透過 `/api/change-requests` 送審。
 - `/api/exports/preview`、`/api/exports/download`：設定匯出。
 
-`GET /api/projects/{projectId}/scopes/{scopeId}/config` returns the selected Project scope as template sections. Each section includes template type, template name, format, status, raw content, parsed content, key paths, and priority.
+`GET /api/projects/{projectId}/scopes/{scopeId}/config` returns the selected Project scope as template sections. Each section includes template type, template name, format, status, raw content, parsed content, key paths, version, and priority. A scope without its own template selections returns those of the project's default scope.
 
 主要程式在：
 
@@ -133,6 +139,8 @@ export DATABASE_URL=jdbc:postgresql://localhost:5432/your_db
 export DATABASE_USERNAME=your_user
 export DATABASE_PASSWORD=your_password
 ```
+
+`prod` profile（Docker image 預設）必須另外設定 `JWT_SECRET`；沒有設定時服務會拒絕啟動，不會退回開發用的預設值。
 
 ## 啟動 backend
 
@@ -541,6 +549,7 @@ DATABASE_URL
 DATABASE_USERNAME
 DATABASE_PASSWORD
 SERVER_PORT
+JWT_SECRET
 CORS_ALLOWED_ORIGINS
 JPA_DDL_AUTO
 ```
@@ -556,8 +565,6 @@ http://localhost:5173
 http://localhost:3000
 http://127.0.0.1:5173
 http://127.0.0.1:3000
-https://hoppscotch.io
-https://*.hoppscotch.io
 ```
 
 如果你用自己的前端 domain 或不同 port，要啟動 backend 前設定：
@@ -566,4 +573,4 @@ https://*.hoppscotch.io
 export CORS_ALLOWED_ORIGINS=http://localhost:5173,https://your-frontend.example.com
 ```
 
-Hoppscotch 網頁版打本機 API 時，browser 可能會送 private network preflight；backend 的 CORS config 已允許這個 dev 情境。
+要用 Hoppscotch 網頁版打本機 API，請自行把 `https://hoppscotch.io` 加進 `CORS_ALLOWED_ORIGINS`；browser 可能送出的 private network preflight，backend 的 CORS config 已允許。

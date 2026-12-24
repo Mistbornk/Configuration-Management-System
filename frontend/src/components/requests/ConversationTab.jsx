@@ -14,8 +14,7 @@ export function ConversationTab({ detail, pending, canComment, onComment }) {
   const submit = async () => {
     const body = draft.trim();
     if (!body || pending) return;
-    await onComment(body);
-    setDraft('');
+    if (await onComment(body)) setDraft('');
   };
 
   return (

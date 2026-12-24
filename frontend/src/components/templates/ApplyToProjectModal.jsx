@@ -10,7 +10,12 @@ export function ApplyToProjectModal({ template, projects, onClose, onApply }) {
   const submit = async (names) => {
     setSaving(true);
     setError('');
-    try { await onApply(names); }
+    try {
+      // Keep only the failed projects selected, so that a retry does not open the others twice.
+      const failures = await onApply(names);
+      setPicked(new Set(Object.keys(failures)));
+      setError(Object.entries(failures).map(([name, message]) => `${name}: ${message}`).join('; '));
+    }
     catch (failure) { setError(failure.message); }
     finally { setSaving(false); }
   };
@@ -58,7 +63,7 @@ export function ApplyToProjectModal({ template, projects, onClose, onApply }) {
               </p>
               <h3 className="font-bold text-slate-900 mt-1">{template.name}</h3>
               <p className="text-xs text-slate-500 mt-1">
-                Adds this template's keys as defaults. Project-level overrides are preserved.
+                Opens one change request per project. Project-level overrides are preserved.
               </p>
             </div>
             <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-md">
@@ -135,7 +140,7 @@ export function ApplyToProjectModal({ template, projects, onClose, onApply }) {
             {error}
             {count === 0
               ? 'Select one or more projects.'
-              : `${count} project${count === 1 ? '' : 's'} will receive this template.`}
+              : `${count} project${count === 1 ? '' : 's'} will receive this template once approved.`}
           </p>
           <div className="flex gap-2">
             <button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-100">
@@ -146,7 +151,7 @@ export function ApplyToProjectModal({ template, projects, onClose, onApply }) {
               disabled={count === 0 || saving}
               className="px-4 py-2 rounded-lg text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              {saving ? 'Saving...' : 'Apply to ' + (count || 0)}
+              {saving ? 'Opening...' : `Request for ${count}`}
             </button>
           </div>
         </div>

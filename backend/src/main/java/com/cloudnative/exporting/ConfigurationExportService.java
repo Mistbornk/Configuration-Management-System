@@ -21,10 +21,15 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class ConfigurationExportService {
     private static final String MASK = "********************";
+    private static final Pattern ARRAY_ITEM = Pattern.compile("\\[(\\d{1,9})](.*)", Pattern.DOTALL);
+    private static final Pattern TOML_BARE_KEY = Pattern.compile("[A-Za-z0-9_-]+");
 
     private final ProjectCompositionService projectCompositionService;
     private final ObjectMapper jsonMapper;
@@ -82,10 +87,55 @@ public class ConfigurationExportService {
             if (override.templateId() != null && !override.templateId().equals(section.templateId())) {
                 continue;
             }
-            setPathValue(base, override.configKey(), override.value());
+            JsonNode value = override.value() == null ? JsonNodeFactory.instance.nullNode() : override.value();
+            if (!replaceExisting(base, override.configKey(), value)) {
+                setPathValue(base, override.configKey(), value);
+            }
         }
 
         return maskSensitiveValues(base, "");
+    }
+
+    /**
+     * Replaces the value a key path refers to. Field names may contain dots themselves (a flat
+     * "spring.profiles.active"), so the path is matched against the document instead of being split.
+     */
+    private boolean replaceExisting(JsonNode node, String path, JsonNode value) {
+        if (node instanceof ObjectNode objectNode) {
+            if (objectNode.has(path)) {
+                objectNode.set(path, value);
+                return true;
+            }
+            for (Map.Entry<String, JsonNode> field : objectNode.properties()) {
+                String name = field.getKey();
+                if (!path.startsWith(name) || path.length() == name.length()) {
+                    continue;
+                }
+                char separator = path.charAt(name.length());
+                String rest = path.substring(separator == '.' ? name.length() + 1 : name.length());
+                if ((separator == '.' || separator == '[') && replaceExisting(field.getValue(), rest, value)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (node instanceof ArrayNode arrayNode) {
+            Matcher item = ARRAY_ITEM.matcher(path);
+            if (!item.matches()) {
+                return false;
+            }
+            int index = Integer.parseInt(item.group(1));
+            if (index >= arrayNode.size()) {
+                return false;
+            }
+            if (item.group(2).isEmpty()) {
+                arrayNode.set(index, value);
+                return true;
+            }
+            String rest = item.group(2);
+            return replaceExisting(arrayNode.get(index), rest.startsWith(".") ? rest.substring(1) : rest, value);
+        }
+        return false;
     }
 
     private void setPathValue(JsonNode root, String path, JsonNode value) {
@@ -219,46 +269,72 @@ public class ConfigurationExportService {
     }
 
     private String writeProperties(JsonNode value) {
-        return writeFlattened(value, false, false);
+        return writeFlattened(value, key -> escapeProperty(key, true), text -> escapeProperty(text, false));
     }
 
     private String writeEnv(JsonNode value) {
-        return writeFlattened(value, true, true);
+        return writeFlattened(value, this::formatEnvKey, this::formatEnvValue);
     }
 
-    private String writeFlattened(JsonNode value, boolean envKeys, boolean quoteUnsafeValues) {
+    private String writeFlattened(
+            JsonNode value, UnaryOperator<String> formatKey, UnaryOperator<String> formatValue) {
         List<String> lines = new ArrayList<>();
-        flatten(value, "", lines, envKeys, quoteUnsafeValues);
+        flatten(value, "", lines, formatKey, formatValue);
         return String.join("\n", lines) + "\n";
     }
 
-    private void flatten(JsonNode value, String path, List<String> lines, boolean envKeys, boolean quoteUnsafeValues) {
+    private void flatten(JsonNode value, String path, List<String> lines,
+                         UnaryOperator<String> formatKey, UnaryOperator<String> formatValue) {
         if (value == null || value.isNull()) {
-            lines.add(formatKey(path, envKeys) + "=");
+            lines.add(formatKey.apply(path) + "=");
             return;
         }
         if (value.isObject()) {
             value.fields().forEachRemaining(field -> {
                 String childPath = path.isBlank() ? field.getKey() : path + "." + field.getKey();
-                flatten(field.getValue(), childPath, lines, envKeys, quoteUnsafeValues);
+                flatten(field.getValue(), childPath, lines, formatKey, formatValue);
             });
             return;
         }
         if (value.isArray()) {
             for (int index = 0; index < value.size(); index++) {
-                flatten(value.get(index), path + "[" + index + "]", lines, envKeys, quoteUnsafeValues);
+                flatten(value.get(index), path + "[" + index + "]", lines, formatKey, formatValue);
             }
             return;
         }
 
-        String scalar = value.asText();
-        lines.add(formatKey(path, envKeys) + "=" + (quoteUnsafeValues ? formatEnvValue(scalar) : scalar));
+        lines.add(formatKey.apply(path) + "=" + formatValue.apply(value.asText()));
     }
 
-    private String formatKey(String key, boolean envKey) {
-        if (!envKey) {
-            return key;
+    /** Escapes text the way java.util.Properties reads it back. */
+    private String escapeProperty(String text, boolean key) {
+        StringBuilder escaped = new StringBuilder();
+        for (int index = 0; index < text.length(); index++) {
+            char current = text.charAt(index);
+            switch (current) {
+                case '\\' -> escaped.append("\\\\");
+                case '\n' -> escaped.append("\\n");
+                case '\r' -> escaped.append("\\r");
+                case '\t' -> escaped.append("\\t");
+                case '\f' -> escaped.append("\\f");
+                case ' ' -> escaped.append(key || index == 0 ? "\\ " : " ");
+                case '=', ':', '#', '!' -> escaped.append(key ? "\\" : "").append(current);
+                default -> escaped.append(current);
+            }
         }
+        return escaped.toString();
+    }
+
+    /** INI has no escaping standard; quoting is only used where a raw value would span lines. */
+    private String formatIniValue(String value) {
+        return value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0 ? jsonQuote(value) : value;
+    }
+
+    private String formatTomlKey(String key) {
+        return TOML_BARE_KEY.matcher(key).matches() ? key : jsonQuote(key);
+    }
+
+    private String formatEnvKey(String key) {
         StringBuilder normalized = new StringBuilder();
         char previous = 0;
         for (int index = 0; index < key.length(); index++) {
@@ -287,7 +363,7 @@ public class ConfigurationExportService {
 
     private String writeToml(JsonNode value) {
         List<String> lines = new ArrayList<>();
-        value.fields().forEachRemaining(field -> writeTomlSection(lines, List.of(field.getKey()), field.getValue()));
+        value.fields().forEachRemaining(field -> writeTomlSection(lines, List.of(formatTomlKey(field.getKey())), field.getValue()));
         return String.join("\n", lines).stripTrailing() + "\n";
     }
 
@@ -309,10 +385,10 @@ public class ConfigurationExportService {
 
         if (!scalars.isEmpty()) {
             lines.add("[" + String.join(".", path) + "]");
-            scalars.forEach(field -> lines.add(field.getKey() + " = " + formatTomlValue(field.getValue())));
+            scalars.forEach(field -> lines.add(formatTomlKey(field.getKey()) + " = " + formatTomlValue(field.getValue())));
             lines.add("");
         }
-        children.forEach(field -> writeTomlSection(lines, append(path, field.getKey()), field.getValue()));
+        children.forEach(field -> writeTomlSection(lines, append(path, formatTomlKey(field.getKey())), field.getValue()));
     }
 
     private String formatTomlValue(JsonNode value) {
@@ -344,7 +420,7 @@ public class ConfigurationExportService {
         value.fields().forEachRemaining(section -> {
             lines.add("[" + section.getKey() + "]");
             List<String> entries = new ArrayList<>();
-            flatten(section.getValue(), "", entries, false, false);
+            flatten(section.getValue(), "", entries, UnaryOperator.identity(), this::formatIniValue);
             lines.addAll(entries);
             lines.add("");
         });

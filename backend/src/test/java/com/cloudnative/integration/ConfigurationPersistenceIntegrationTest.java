@@ -90,9 +90,8 @@ class ConfigurationPersistenceIntegrationTest {
                 "core-api.properties",
                 ConfigurationFormat.properties,
                 "service.replicas=7\nfeature.enabled=true\n",
-                ConfigurationStatus.draft,
-                null
-        ));
+                ConfigurationStatus.draft
+        ), null);
 
         Configuration reloaded = reload(created.getId(), ConfigurationKind.configuration).orElseThrow();
 
@@ -111,9 +110,8 @@ class ConfigurationPersistenceIntegrationTest {
                 "db-base.yaml",
                 ConfigurationFormat.yaml,
                 "db:\n  timeout: 30s\n",
-                templateTypeRepository.findByCode("db").orElseThrow().getId(),
-                null
-        ));
+                templateTypeRepository.findByCode("db").orElseThrow().getId()
+        ), null);
 
         Configuration reloaded = reload(created.getId(), ConfigurationKind.template).orElseThrow();
 
@@ -133,9 +131,8 @@ class ConfigurationPersistenceIntegrationTest {
                 "core-api.yaml",
                 ConfigurationFormat.yaml,
                 "service:\n  replicas: 3\n",
-                ConfigurationStatus.draft,
-                null
-        ));
+                ConfigurationStatus.draft
+        ), null);
 
         configurationService.update(created.getId(), new ConfigurationUpdateRequest(
                 "core-api.json",

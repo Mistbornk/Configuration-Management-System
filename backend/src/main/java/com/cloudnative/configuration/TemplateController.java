@@ -45,8 +45,8 @@ public class TemplateController {
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @Valid @RequestBody TemplateCreateRequest request
     ) {
-        roleGuard.requireWriterOrAdmin(authenticatedUser);
-        TemplateResponse response = templateMetadataService.describe(configurationService.createTemplate(request));
+        UUID actorId = roleGuard.requireWriterOrAdmin(authenticatedUser);
+        TemplateResponse response = templateMetadataService.describe(configurationService.createTemplate(request, actorId));
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 

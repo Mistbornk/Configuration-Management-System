@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { applyTemplateToProject } from '../api/workspace.js';
+import { proposeTemplateForProject } from '../api/workspace.js';
 import { SectionHeader, Card, Badge } from '../components/ui/index.js';
 import { Box, Upload, Edit3, Search, AlertTriangle, ChevronRight } from 'lucide-react';
 import { badgeVariant } from '../lib/badgeVariant.js';
@@ -19,7 +19,6 @@ export function Templates({
   onPrepareReferences = (open) => open(),
   setTemplates,
   projects,
-  setProjects,
   loading = false,
   error = null,
   templateTypes = [],
@@ -212,17 +211,17 @@ export function Templates({
   };
 
   const handleApply = async (template, projectNames) => {
-    const failures = [];
+    const failures = {};
     for (const name of projectNames) {
       const project = allProjects.find((entry) => entry.name === name);
       try {
-        const updated = await applyTemplateToProject(project, template, token);
-        setProjects((current) => current.map((entry) => entry.id === updated.id ? updated : entry));
-      } catch (error) { failures.push(name + ': ' + error.message); }
+        await proposeTemplateForProject(project, template, token);
+      } catch (error) { failures[name] = error.message; }
     }
-    if (failures.length) throw new Error('Some projects were not saved: ' + failures.join('; '));
-    setApplyingTemplate(null);
-    setNotification?.('Template selections saved.');
+    const opened = projectNames.length - Object.keys(failures).length;
+    if (opened) setNotification?.(`${opened} change request${opened === 1 ? '' : 's'} opened — pending review.`);
+    if (opened === projectNames.length) setApplyingTemplate(null);
+    return failures;
   };
 
   return (

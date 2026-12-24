@@ -55,9 +55,11 @@ export function ImportTemplateModal({ onClose, onCreate, templateTypes, template
     setSubmitError(null);
 
     const sequence = ++readSequence.current;
+    setRawContent('');
     setParsedContent(null);
     const reader = new FileReader();
     reader.onload = async () => {
+      if (sequence !== readSequence.current) return;
       const text = String(reader.result ?? '');
       setRawContent(text);
       try {
@@ -70,6 +72,7 @@ export function ImportTemplateModal({ onClose, onCreate, templateTypes, template
       }
     };
     reader.onerror = () => {
+      if (sequence !== readSequence.current) return;
       setParsedContent(null);
       setParseError('Could not read the selected file.');
     };

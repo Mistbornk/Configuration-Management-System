@@ -147,6 +147,7 @@ public class JpaAuthService implements AuthService {
                 roleSelectionValidator.validateAndResolve(request.roleSelections())
         );
 
+        ensureAdminRemains(userId, resolvedSelections);
         userRoleAssignmentRepository.deleteAllByUserId(userId);
 
         List<UserRoleAssignment> savedAssignments = userRoleAssignmentRepository.saveAll(
@@ -210,6 +211,7 @@ public class JpaAuthService implements AuthService {
                 roleSelectionValidator.validateAndResolve(request.roleSelections())
         );
 
+        ensureAdminRemains(targetUserId, resolvedSelections);
         userRoleAssignmentRepository.deleteAllByUserId(targetUserId);
 
         List<UserRoleAssignment> savedAssignments = userRoleAssignmentRepository.saveAll(
@@ -258,6 +260,21 @@ public class JpaAuthService implements AuthService {
         boolean isAdmin = userRoleAssignmentRepository.existsByUserIdAndRole(userId, UserRole.admin);
         if (!isAdmin) {
             throw new ResponseStatusException(FORBIDDEN, "admin role is required");
+        }
+    }
+
+    private void ensureAdminRemains(UUID userId, List<RoleSelectionValidator.ResolvedRoleSelection> selections) {
+        if (selections.stream().anyMatch(selection -> selection.role() == UserRole.admin)) {
+            return;
+        }
+        if (!userRoleAssignmentRepository.existsByUserIdAndRole(userId, UserRole.admin)) {
+            return;
+        }
+        boolean anotherAdmin = userRoleAssignmentRepository.findLockedByRole(UserRole.admin).stream()
+                .map(UserRoleAssignment::getUser)
+                .anyMatch(user -> user.isActive() && !user.getId().equals(userId));
+        if (!anotherAdmin) {
+            throw new ResponseStatusException(CONFLICT, "At least one active administrator must remain");
         }
     }
 

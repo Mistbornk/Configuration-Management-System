@@ -49,15 +49,17 @@ export function RequestDrawer({
     loadDetail();
   }, [loadDetail]);
 
+  // Resolves to whether the action succeeded; failures are reported here.
   const runAction = useCallback(
     async (action) => {
       setPending(true);
       try {
-        const updated = await action();
-        setDetail(updated);
-        await onChanged?.();
+        setDetail(await action());
+        onChanged?.();
+        return true;
       } catch (err) {
         setNotification?.(err.message);
+        return false;
       } finally {
         setPending(false);
       }

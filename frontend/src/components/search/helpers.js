@@ -1,5 +1,6 @@
 import { Layers, FolderTree, GitPullRequest, FileClock } from 'lucide-react';
 import { formatConfigContent } from '../../lib/formatConfigContent.js';
+import { getConfigValue } from '../../lib/configPath.js';
 
 export const TYPE_META = {
   Templates: { icon: Layers, variant: 'blue' },
@@ -353,21 +354,9 @@ export function normalizeKey(value) {
 }
 
 export function lookupValue(root, path) {
-  if (!root || !path) return '-';
-
-  const segments = path.replaceAll('[', '.[').split('.').filter(Boolean);
-  let current = root;
-  for (const segment of segments) {
-    if (segment.startsWith('[')) {
-      current = Array.isArray(current) ? current[Number(segment.slice(1, -1))] : undefined;
-    } else {
-      current = current?.[segment];
-    }
-
-    if (current === undefined || current === null) return '-';
-  }
-
-  return typeof current === 'object' ? JSON.stringify(current) : String(current);
+  const value = getConfigValue(root, path);
+  if (value === undefined || value === null) return '-';
+  return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
 
 export function compareText(left, right) {

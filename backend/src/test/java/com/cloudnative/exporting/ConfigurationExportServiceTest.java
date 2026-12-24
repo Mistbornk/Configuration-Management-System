@@ -105,12 +105,63 @@ class ConfigurationExportServiceTest {
         var toml = exportService.preview(new ExportRequest(PROJECT_ID, SCOPE_ID, ExportFormat.toml));
         var ini = exportService.preview(new ExportRequest(PROJECT_ID, SCOPE_ID, ExportFormat.ini));
 
-        assertThat(toml.content()).contains("[legacy-template.yaml]");
+        assertThat(toml.content()).contains("[\"legacy-template.yaml\"]");
         assertThat(toml.content()).contains("message = \"hello world\"");
         assertThat(toml.content()).contains("featureFlags = [true, false]");
         assertThat(ini.content()).contains("[legacy-template.yaml]");
         assertThat(ini.content()).contains("featureFlags[0]=true");
         assertThat(ini.content()).contains("nullable=");
+    }
+
+    @Test
+    void escapesValuesThatWouldBreakTheFileFormat() throws Exception {
+        var parsed = objectMapper.createObjectNode();
+        parsed.put("banner", " first\nsecond=2");
+        parsed.put("path", "C:\\temp");
+        parsed.put("spring.profiles", "dev");
+        String properties = export(parsed, List.of(), ExportFormat.properties);
+        String ini = export(parsed, List.of(), ExportFormat.ini);
+        String toml = export(parsed, List.of(), ExportFormat.toml);
+
+        var reloaded = new java.util.Properties();
+        reloaded.load(new java.io.StringReader(properties));
+        assertThat(reloaded).containsOnly(
+                java.util.Map.entry("app.banner", " first\nsecond=2"),
+                java.util.Map.entry("app.path", "C:\\temp"),
+                java.util.Map.entry("app.spring.profiles", "dev"));
+        assertThat(ini).contains("banner=\" first\\nsecond=2\"", "path=C:\\temp");
+        assertThat(toml).contains("\"spring.profiles\" = \"dev\"");
+    }
+
+    @Test
+    void appliesOverridesToKeysThatContainDots() throws Exception {
+        var parsed = objectMapper.createObjectNode();
+        parsed.put("spring.profiles.active", "dev");
+        parsed.putObject("nested").putArray("a.b").addObject().put("c.d", 1);
+
+        var exported = objectMapper.readTree(export(parsed, List.of(
+                override("spring.profiles.active", objectMapper.getNodeFactory().textNode("prod")),
+                override("nested.a.b[0].c.d", objectMapper.getNodeFactory().numberNode(2))
+        ), ExportFormat.json));
+
+        assertThat(exported.get("app")).isEqualTo(objectMapper.readTree(
+                "{\"spring.profiles.active\":\"prod\",\"nested\":{\"a.b\":[{\"c.d\":2}]}}"));
+    }
+
+    private String export(com.fasterxml.jackson.databind.JsonNode parsed, List<OverrideResponse> overrides, ExportFormat format) {
+        ProjectCompositionService compositionService = mock(ProjectCompositionService.class);
+        when(compositionService.findScopeConfig(PROJECT_ID, SCOPE_ID)).thenReturn(new ProjectScopeConfigResponse(
+                PROJECT_ID, "core-api", "Core API",
+                new ProjectScopeResponse(SCOPE_ID, null, null, "Global", null, null, "Default", 1),
+                List.of(new ProjectConfigSectionResponse(TEMPLATE_ID, "app.json", 1,
+                        new TemplateTypeResponse(TEMPLATE_TYPE_ID, "app", "App", null, null),
+                        ConfigurationFormat.json, ConfigurationStatus.active, "", parsed, List.of(), 100, overrides))));
+        return new ConfigurationExportService(compositionService, objectMapper)
+                .preview(new ExportRequest(PROJECT_ID, SCOPE_ID, format)).content();
+    }
+
+    private OverrideResponse override(String key, com.fasterxml.jackson.databind.JsonNode value) {
+        return new OverrideResponse(UUID.randomUUID(), PROJECT_ID, SCOPE_ID, TEMPLATE_ID, key, value, false, null, null);
     }
 
     private ProjectScopeConfigResponse scopeConfig() {
@@ -136,6 +187,7 @@ class ConfigurationExportServiceTest {
                 List.of(new ProjectConfigSectionResponse(
                         TEMPLATE_ID,
                         "application-prod.yaml",
+                        1,
                         new TemplateTypeResponse(TEMPLATE_TYPE_ID, "application", "Application Config", null, null),
                         ConfigurationFormat.yaml,
                         ConfigurationStatus.active,
@@ -198,6 +250,7 @@ class ConfigurationExportServiceTest {
                 List.of(new ProjectConfigSectionResponse(
                         TEMPLATE_ID,
                         "legacy-template.yaml",
+                        1,
                         null,
                         ConfigurationFormat.yaml,
                         ConfigurationStatus.active,

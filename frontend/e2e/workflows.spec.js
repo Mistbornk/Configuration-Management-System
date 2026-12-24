@@ -40,7 +40,7 @@ async function openTemplate(page, name) {
   await expect(page.getByRole('button', { name: 'Edit Template', exact: true })).toBeVisible();
 }
 
-test('creates a project and persists a changed template selection across reload', async ({ page, request }) => {
+test('creates a project and changes its template only after approval', async ({ page, browser, request }) => {
   const { headers, template, create, suffix } = await fixture(request);
   const replacement = await create(`E2E replacement ${suffix}`);
   const projectName = `Browser project ${suffix}`;
@@ -60,7 +60,20 @@ test('creates a project and persists a changed template selection across reload'
   await page.getByRole('button', { name: 'Apply to Project', exact: true }).click();
   await page.getByPlaceholder('Search projects...').fill(projectName);
   await page.getByRole('button').filter({ has: page.getByText(projectName, { exact: true }) }).click();
-  await page.getByRole('button', { name: 'Apply to 1', exact: true }).click();
+  const opened = page.waitForResponse(response => response.url() === `${api}/api/change-requests` && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Request for 1', exact: true }).click();
+  expect((await opened).status()).toBe(201);
+  const unchanged = await (await request.get(`${api}/api/projects/${project.id}`, { headers })).json();
+  expect(unchanged.templates.map(item => item.templateId)).toEqual([template.id]);
+  const approverContext = await browser.newContext();
+  try {
+    const approver = await approverContext.newPage();
+    await login(approver, 'approver');
+    await navigate(approver, 'Requests');
+    await approver.getByRole('row').filter({ hasText: `Use template ${replacement.name}` }).click();
+    await approver.getByRole('button', { name: 'Approve & apply', exact: true }).click();
+    await expect(approver.getByText('Change request approved and applied.')).toBeVisible();
+  } finally { await approverContext.close(); }
   await expect.poll(async () => {
     const response = await request.get(`${api}/api/projects/${project.id}`, { headers });
     return (await response.json()).templates.map(item => item.templateId);

@@ -37,9 +37,10 @@ public class ChangeRequestController {
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @Valid @RequestBody ChangeRequestCreateRequest request
     ) {
-        UUID requesterId = roleGuard.requireWriterOrAdminFor(authenticatedUser,
-                request.targetKind() == ChangeRequestTargetKind.template ? null : request.projectId(),
-                request.targetKind() == ChangeRequestTargetKind.template ? null : request.scopeId());
+        roleGuard.requireAuthenticated(authenticatedUser);
+        ChangeRequestService.Subject subject = changeRequestService.resolveSubject(request);
+        UUID requesterId = roleGuard.requireWriterOrAdminFor(
+                authenticatedUser, subject.projectId(), subject.scopeId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(changeRequestService.open(request, requesterId));
     }

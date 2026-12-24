@@ -45,7 +45,8 @@ public class CatalogController {
         var items = ids.stream().limit(size).map(projects::findById).map(project -> {
             boolean full = roles.canRead(project.id(), null);
             return new ProjectResponse(project.id(), project.projectCode(), project.projectName(), project.createdAt(),
-                    full ? project.templates() : List.of(), full ? project.missingTemplateTypes() : List.of(),
+                    full ? project.templates() : List.of(), full ? project.defaultTemplateIds() : List.of(),
+                    full ? project.missingTemplateTypes() : List.of(),
                     project.scopes().stream().filter(scope -> roles.canRead(project.id(), scope.id())).toList());
         }).toList();
         Long total = jdbc.queryForObject("""

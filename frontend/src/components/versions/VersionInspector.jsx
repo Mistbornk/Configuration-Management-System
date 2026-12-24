@@ -264,12 +264,12 @@ export function ActionsBlock({ session, onNavigate, onRestore, restorePending, c
 
   const restoreTip = cannotRestore
     ? restorePending
-      ? 'Restore in progress'
+      ? 'Opening change request'
       : !canRestore
         ? 'Writer or admin role is required'
         : 'Not deployed yet'
     : staleWarn
-      ? 'Restores historical values'
+      ? 'Proposes historical values'
       : '';
 
   return (
@@ -277,23 +277,23 @@ export function ActionsBlock({ session, onNavigate, onRestore, restorePending, c
       <div className={`grid gap-2 ${isDeletedTemplate ? 'grid-cols-1' : 'grid-cols-2'}`}>
         <button
           disabled={cannotRestore}
-          title={restoreTip || (isDeletedTemplate ? 'Restore this template from deleted state' : 'Restore values from before this change')}
-          onClick={() => onRestore?.(session.id, 'before')}
+          title={restoreTip || (isDeletedTemplate ? 'Request restoring this deleted template' : 'Request the values from before this change')}
+          onClick={() => onRestore?.(session, 'before')}
           className={`py-2 rounded-md text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${staleWarn && !cannotRestore
             ? 'bg-amber-600 text-white hover:bg-amber-700'
             : 'bg-indigo-600 text-white hover:bg-indigo-700'
             } disabled:opacity-40 disabled:cursor-not-allowed`}
         >
-          <Undo2 size={12} /> {restorePending === 'before' ? 'Restoring...' : beforeLabel}
+          <Undo2 size={12} /> {restorePending === 'before' ? 'Opening...' : beforeLabel}
         </button>
         {!isDeletedTemplate && (
           <button
             disabled={cannotRestore}
-            title={restoreTip || 'Restore values from after this change'}
-            onClick={() => onRestore?.(session.id, 'after')}
+            title={restoreTip || 'Request the values from after this change'}
+            onClick={() => onRestore?.(session, 'after')}
             className="py-2 rounded-md text-xs font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
           >
-            <Undo2 size={12} /> {restorePending === 'after' ? 'Restoring...' : afterLabel}
+            <Undo2 size={12} /> {restorePending === 'after' ? 'Opening...' : afterLabel}
           </button>
         )}
       </div>

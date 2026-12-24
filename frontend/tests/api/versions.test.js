@@ -11,8 +11,6 @@ import {
   fetchSessions,
   normalizeSessionDetail,
   normalizeSessionSummary,
-  restoreSession,
-  rollbackSession,
 } from '../../src/api/versions.js';
 
 describe('versions api', () => {
@@ -89,26 +87,6 @@ describe('versions api', () => {
       expect.objectContaining({ key: 'legacy', before: 'enabled', after: '(deleted)', versionFrom: 'v1', versionTo: 'v2' }),
     ]);
     expect(detail.rollbackTarget).toBe('session-2');
-  });
-
-  it('rollback and restore sessions post notes safely', async () => {
-    httpRequest.mockResolvedValue({ ok: true });
-
-    await rollbackSession('session-1', undefined, 'token-3');
-    await restoreSession('session-2', 'template', 'restore note', 'token-4');
-
-    expect(httpRequest).toHaveBeenNthCalledWith(1, '/api/versions/sessions/session-1/rollback', {
-      method: 'POST',
-      token: 'token-3',
-      headers: { Accept: 'application/json' },
-      body: { notes: null },
-    });
-    expect(httpRequest).toHaveBeenNthCalledWith(2, '/api/versions/sessions/session-2/restore', {
-      method: 'POST',
-      token: 'token-4',
-      headers: { Accept: 'application/json' },
-      body: { target: 'template', notes: 'restore note' },
-    });
   });
 
   it('activitySummary counts recent sessions by type and key changes', () => {

@@ -42,15 +42,15 @@ public class JpaConfigurationService implements ConfigurationService {
 
     @Override
     @Transactional
-    public Configuration create(ConfigurationCreateRequest request) {
+    public Configuration create(ConfigurationCreateRequest request, UUID actorId) {
         Configuration configuration = new Configuration(
                 request.name(),
                 request.format(),
                 request.rawContent(),
-                configurationContentParser.parse(request.format(), request.rawContent()),
+                parseNewContent(request.format(), request.rawContent()),
                 ConfigurationKind.configuration,
                 request.status(),
-                request.createdBy()
+                actorId
         );
 
         return configurationRepository.save(configuration);
@@ -71,7 +71,7 @@ public class JpaConfigurationService implements ConfigurationService {
 
     @Override
     @Transactional
-    public Configuration createTemplate(TemplateCreateRequest request) {
+    public Configuration createTemplate(TemplateCreateRequest request, UUID actorId) {
         if (request.format() == ConfigurationFormat.properties) {
             throw new ResponseStatusException(BAD_REQUEST, "Template format must be yaml or json");
         }
@@ -83,11 +83,11 @@ public class JpaConfigurationService implements ConfigurationService {
                 request.name(),
                 request.format(),
                 request.rawContent(),
-                configurationContentParser.parse(request.format(), request.rawContent()),
+                parseNewContent(request.format(), request.rawContent()),
                 ConfigurationKind.template,
                 templateType,
                 ConfigurationStatus.draft,
-                request.createdBy()
+                actorId
         );
 
         return configurationRepository.save(configuration);
@@ -123,9 +123,9 @@ public class JpaConfigurationService implements ConfigurationService {
         TemplateType templateType = templateTypeRepository.findById(request.templateTypeId())
                 .orElseThrow(() -> new ResponseStatusException(BAD_REQUEST, "templateTypeId does not exist"));
 
+        JsonNode submitted = configurationContentParser.parse(request.format(), request.rawContent());
         JsonNode nextParsedContent =
-                configurationContentParser.parse(request.format(), request.rawContent());
-        nextParsedContent = configurationContentParser.preserveSecrets(nextParsedContent, template.getParsedContent());
+                configurationContentParser.preserveSecrets(submitted.deepCopy(), template.getParsedContent());
 
         versionHistoryService.recordTemplateSnapshot(
                 sessionId,
@@ -140,7 +140,7 @@ public class JpaConfigurationService implements ConfigurationService {
         template.updateTemplate(
                 request.name(),
                 request.format(),
-                configurationContentParser.serialize(request.format(), nextParsedContent),
+                rawContentFor(request.format(), request.rawContent(), submitted, nextParsedContent),
                 nextParsedContent,
                 templateType,
                 request.status()
@@ -180,7 +180,7 @@ public class JpaConfigurationService implements ConfigurationService {
         configuration.update(
                 request.name(),
                 request.format(),
-                parsed.equals(preserved) ? request.rawContent() : configurationContentParser.serialize(request.format(), preserved),
+                rawContentFor(request.format(), request.rawContent(), parsed, preserved),
                 preserved,
                 request.status()
         );
@@ -194,5 +194,21 @@ public class JpaConfigurationService implements ConfigurationService {
         Configuration configuration = findById(id);
         configuration.archive();
         return configuration;
+    }
+
+    /** New documents have no earlier version to restore secrets from, so placeholders are rejected. */
+    private JsonNode parseNewContent(ConfigurationFormat format, String rawContent) {
+        return configurationContentParser.preserveSecrets(
+                configurationContentParser.parse(format, rawContent), null);
+    }
+
+    /** Keeps the author's comments and layout unless a masked value had to be filled in. */
+    private String rawContentFor(
+            ConfigurationFormat format,
+            String rawContent,
+            JsonNode submitted,
+            JsonNode preserved
+    ) {
+        return submitted.equals(preserved) ? rawContent : configurationContentParser.serialize(format, preserved);
     }
 }
