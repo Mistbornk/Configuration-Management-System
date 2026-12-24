@@ -322,7 +322,7 @@ class ConfigurationControllerTest {
         }
 
         @Override
-        public Configuration create(ConfigurationCreateRequest request) {
+        public Configuration create(ConfigurationCreateRequest request, UUID actorId) {
             Configuration configuration = new Configuration(
                     request.name(),
                     request.format(),
@@ -330,7 +330,7 @@ class ConfigurationControllerTest {
                     parse(request),
                     ConfigurationKind.configuration,
                     request.status(),
-                    request.createdBy()
+                    actorId
             );
             setGeneratedFields(configuration);
             configurations.add(configuration);
@@ -351,7 +351,7 @@ class ConfigurationControllerTest {
         }
 
         @Override
-        public Configuration createTemplate(TemplateCreateRequest request) {
+        public Configuration createTemplate(TemplateCreateRequest request, UUID actorId) {
             if (request.format() == ConfigurationFormat.properties) {
                 throw new ResponseStatusException(BAD_REQUEST, "Template format must be yaml or json");
             }
@@ -364,7 +364,7 @@ class ConfigurationControllerTest {
                     ConfigurationKind.template,
                     sampleTemplateType(),
                     ConfigurationStatus.draft,
-                    request.createdBy()
+                    actorId
             );
             setGeneratedFields(configuration);
             templates.add(configuration);

@@ -1,13 +1,9 @@
+import { getConfigValue } from '../lib/configPath.js';
+import { fetchCatalog } from './catalog.js';
 import { httpRequest } from '../lib/httpClient.js';
 
 export async function fetchProjects(token) {
-  const projects = await httpRequest('/api/projects', {
-    method: 'GET',
-    token,
-    headers: {
-      Accept: 'application/json',
-    },
-  });
+  const projects = await fetchCatalog('projects', token);
 
   return projects.map(normalizeProject);
 }
@@ -20,19 +16,6 @@ export async function createProject({ projectCode, projectName, templateSelectio
       Accept: 'application/json',
     },
     body: { projectCode, projectName, templateSelections },
-  });
-
-  return normalizeProject(project);
-}
-
-export async function updateProjectTemplates(projectId, templateSelections, token) {
-  const project = await httpRequest(`/api/projects/${projectId}/templates`, {
-    method: 'PUT',
-    token,
-    headers: {
-      Accept: 'application/json',
-    },
-    body: { templateSelections },
   });
 
   return normalizeProject(project);
@@ -193,27 +176,9 @@ function sortEnvironments(values) {
 }
 
 function lookupValue(root, path) {
-  if (!root || !path) return '-';
-
-  const segments = path.replaceAll('[', '.[').split('.').filter(Boolean);
-  let current = root;
-  for (const segment of segments) {
-    if (segment.startsWith('[')) {
-      const index = Number(segment.slice(1, -1));
-      current = Array.isArray(current) ? current[index] : undefined;
-    } else {
-      current = current?.[segment];
-    }
-
-    if (current === undefined || current === null) {
-      return '-';
-    }
-  }
-
-  if (typeof current === 'object') {
-    return JSON.stringify(current);
-  }
-  return String(current);
+  const value = getConfigValue(root, path);
+  if (value === undefined || value === null) return '-';
+  return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
 
 function formatConfigValue(value) {

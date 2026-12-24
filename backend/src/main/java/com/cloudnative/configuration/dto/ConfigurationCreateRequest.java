@@ -6,8 +6,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-import java.util.UUID;
-
 public record ConfigurationCreateRequest(
         @NotBlank(message = "name is required")
         @Size(max = 255, message = "name must be at most 255 characters")
@@ -20,8 +18,6 @@ public record ConfigurationCreateRequest(
         String rawContent,
 
         @NotNull(message = "status is required")
-        ConfigurationStatus status,
-
-        UUID createdBy
+        ConfigurationStatus status
 ) {
 }

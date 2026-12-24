@@ -9,10 +9,3 @@ export function pickScope(project, key) {
   const env = project.environments[(h >> 3) % project.environments.length];
   return { site, env };
 }
-
-export function overridesAtScope(project, site, env) {
-  return project.overrides.filter((key) => {
-    const scope = pickScope(project, key);
-    return scope && scope.site === site && scope.env === env;
-  });
-}

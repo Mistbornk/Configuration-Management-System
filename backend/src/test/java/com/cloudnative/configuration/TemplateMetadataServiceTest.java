@@ -26,9 +26,9 @@ class TemplateMetadataServiceTest {
         UUID typeId = UUID.randomUUID();
         org.springframework.test.util.ReflectionTestUtils.setField(type, "id", typeId);
         Configuration typed = template("app-prod.yaml", type, "{\"service\":{\"port\":8080}}", ConfigurationStatus.draft);
-        when(repository.findFirstByKindAndTemplateType_IdAndStatusOrderByCreatedAtAsc(
+        when(repository.findFirstByKindAndTemplateType_IdAndStatusAndDeletedAtIsNullOrderByCreatedAtAsc(
                 ConfigurationKind.template, typeId, ConfigurationStatus.active)).thenReturn(Optional.empty());
-        when(repository.findFirstByKindAndTemplateType_IdOrderByCreatedAtAsc(
+        when(repository.findFirstByKindAndTemplateType_IdAndDeletedAtIsNullOrderByCreatedAtAsc(
                 ConfigurationKind.template, typeId)).thenReturn(Optional.empty());
 
         assertThat(service.describe(typed).keyConsistency().consistent()).isTrue();
@@ -44,7 +44,7 @@ class TemplateMetadataServiceTest {
 
         Configuration baseline = template("baseline.yaml", type, "{\"service\":{\"port\":8080,\"host\":\"app\"}}", ConfigurationStatus.active);
         Configuration current = template("current.yaml", type, "{\"service\":{\"port\":9090},\"feature\":true}", ConfigurationStatus.draft);
-        when(repository.findFirstByKindAndTemplateType_IdAndStatusOrderByCreatedAtAsc(
+        when(repository.findFirstByKindAndTemplateType_IdAndStatusAndDeletedAtIsNullOrderByCreatedAtAsc(
                 ConfigurationKind.template, typeId, ConfigurationStatus.active)).thenReturn(Optional.of(baseline));
 
         var response = service.describe(current);

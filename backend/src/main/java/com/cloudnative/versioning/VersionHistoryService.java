@@ -1,6 +1,8 @@
 package com.cloudnative.versioning;
 
 import com.cloudnative.configuration.Configuration;
+import com.cloudnative.configuration.ConfigurationContentParser;
+import com.cloudnative.configuration.ConfigurationFormat;
 import com.cloudnative.configuration.ConfigurationRepository;
 import com.cloudnative.configuration.ConfigurationSnapshot;
 import com.cloudnative.configuration.ConfigurationSnapshotRepository;
@@ -16,6 +18,7 @@ import com.cloudnative.versioning.dto.SessionSummaryResponse;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.NullNode;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -54,6 +57,7 @@ public class VersionHistoryService {
     private final ProjectRepository projectRepository;
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+    private final ConfigurationContentParser contentParser;
 
     public VersionHistoryService(
             ChangeSessionRepository changeSessionRepository,
@@ -64,7 +68,8 @@ public class VersionHistoryService {
             ScopeRepository scopeRepository,
             ProjectRepository projectRepository,
             JdbcTemplate jdbcTemplate,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            ConfigurationContentParser contentParser
     ) {
         this.changeSessionRepository = changeSessionRepository;
         this.overrideHistoryRepository = overrideHistoryRepository;
@@ -75,6 +80,7 @@ public class VersionHistoryService {
         this.projectRepository = projectRepository;
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
+        this.contentParser = contentParser;
     }
 
     /**
@@ -232,41 +238,134 @@ public class VersionHistoryService {
                 .collect(Collectors.toSet());
     }
 
-    @SuppressWarnings("java:S6809")
-    @Transactional
-    public UUID rollback(UUID sessionId, UUID actorId, String notes) {
-        RestoreResult result = restoreSessionState(sessionId, RestoreTarget.before, actorId, notes);
-        if (!result.changed()) {
-            throw new ResponseStatusException(BAD_REQUEST, result.message());
-        }
-        return result.newSessionId();
+    @Transactional(readOnly = true)
+    public List<ConfigurationOverrideHistory> sessionScopes(UUID sessionId) {
+        return overrideHistoryRepository.findBySessionId(sessionId);
     }
 
+    /** Tells what restoring a session touches, so that access can be checked before anything is proposed. */
+    @Transactional(readOnly = true)
+    public RestoreSubject restoreSubject(UUID sessionId) {
+        requireSession(sessionId);
+        Optional<ConfigurationSnapshot> snapshot = configurationSnapshotRepository.findFirstBySessionId(sessionId);
+        if (snapshot.isPresent()) {
+            return new RestoreSubject(snapshot.get().getConfigurationId(), null, null);
+        }
+        List<ConfigurationOverrideHistory> history = requireHistory(sessionId);
+        // Left null when several are involved, which makes the access check require the wider role.
+        return new RestoreSubject(null,
+                onlyValue(history, ConfigurationOverrideHistory::getProjectId),
+                onlyValue(history, ConfigurationOverrideHistory::getScopeId));
+    }
+
+    @Transactional(readOnly = true)
+    public RestorePreview previewRestore(UUID sessionId, RestoreTarget target) {
+        requireSession(sessionId);
+        Optional<ConfigurationSnapshot> snapshot = configurationSnapshotRepository.findFirstBySessionId(sessionId);
+        ObjectNode baseline = objectMapper.createObjectNode();
+        if (snapshot.isPresent()) {
+            TemplateRestore restore = planTemplateRestore(snapshot.get(), target);
+            baseline.put("templateVersion", restore.template().getVersion());
+            JsonNode current = restore.template().isDeleted()
+                    ? objectMapper.createObjectNode() : restore.template().getParsedContent();
+            return new RestorePreview(baseline, restore.changed(),
+                    diffTemplateKeys(current, restore.state().parsedContent()));
+        }
+
+        List<ConfigurationOverrideHistory> history = requireHistory(sessionId);
+        for (ConfigurationOverrideHistory row : history) {
+            OverrideState current = currentOverride(row);
+            ObjectNode state = baseline.putObject(
+                    row.getScopeId() + "/" + row.getTemplateConfigId() + "/" + row.getConfigKey());
+            state.set("value", current.value());
+            state.put("deleted", current.deleted());
+        }
+        List<SessionChangeResponse> changes = planOverrideRestore(history, target).stream()
+                .map(change -> new SessionChangeResponse(
+                        change.row().getConfigKey(), null, null, null,
+                        change.current().value(), change.targetValue(),
+                        change.current().deleted(), change.targetDeleted(), true, null))
+                .toList();
+        return new RestorePreview(baseline, !changes.isEmpty(), changes);
+    }
+
+    /** Same as {@link #previewRestore}, holding the locks that approvals use until the transaction ends. */
+    @Transactional
+    public RestorePreview previewRestoreForUpdate(UUID sessionId, RestoreTarget target) {
+        Optional<ConfigurationSnapshot> snapshot = configurationSnapshotRepository.findFirstBySessionId(sessionId);
+        if (snapshot.isPresent()) {
+            configurationRepository.findLockedById(snapshot.get().getConfigurationId());
+        } else {
+            lockScopes(requireHistory(sessionId));
+        }
+        return previewRestore(sessionId, target);
+    }
+
+    /** Applies an approved restore. Only change requests call this; there is no direct way to restore. */
     @Transactional
     public RestoreResult restoreSessionState(
             UUID sessionId,
             RestoreTarget target,
             UUID actorId,
+            UUID changeRequestId,
             String notes
     ) {
         if (target == null) {
             throw new ResponseStatusException(BAD_REQUEST, "Restore target is required");
         }
 
-        ChangeSession original = changeSessionRepository.findById(sessionId)
-                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Change session not found"));
+        ChangeSession original = requireSession(sessionId);
 
         Optional<ConfigurationSnapshot> snapshot = configurationSnapshotRepository.findFirstBySessionId(sessionId);
         if (snapshot.isPresent()) {
-            return restoreTemplateState(original, snapshot.get(), target, actorId, notes);
+            return restoreTemplateState(original, snapshot.get(), target, actorId, changeRequestId, notes);
         }
+        return restoreOverrideState(
+                original, requireHistory(sessionId), target, actorId, changeRequestId, notes);
+    }
 
+    private ChangeSession requireSession(UUID sessionId) {
+        return changeSessionRepository.findById(sessionId)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Change session not found"));
+    }
+
+    private List<ConfigurationOverrideHistory> requireHistory(UUID sessionId) {
         List<ConfigurationOverrideHistory> history = overrideHistoryRepository.findBySessionId(sessionId);
         if (history.isEmpty()) {
             throw new ResponseStatusException(BAD_REQUEST, "Change session has no changes to restore");
         }
+        return history;
+    }
 
-        return restoreOverrideState(original, history, target, actorId, notes);
+    private UUID onlyValue(
+            List<ConfigurationOverrideHistory> history, Function<ConfigurationOverrideHistory, UUID> property) {
+        Set<UUID> values = history.stream().map(property).collect(Collectors.toSet());
+        return values.size() == 1 ? values.iterator().next() : null;
+    }
+
+    /** Same lock as override approvals, in a fixed order, so neither can overwrite the other's values. */
+    private void lockScopes(List<ConfigurationOverrideHistory> history) {
+        history.stream().map(ConfigurationOverrideHistory::getScopeId).distinct().sorted()
+                .forEach(scopeRepository::findLockedById);
+    }
+
+    private OverrideState currentOverride(ConfigurationOverrideHistory row) {
+        return readCurrentOverride(
+                row.getProjectId(), row.getScopeId(), row.getTemplateConfigId(), row.getConfigKey());
+    }
+
+    private List<OverrideRestoreChange> planOverrideRestore(
+            List<ConfigurationOverrideHistory> history, RestoreTarget target) {
+        List<OverrideRestoreChange> changes = new ArrayList<>();
+        for (ConfigurationOverrideHistory row : history) {
+            OverrideState current = currentOverride(row);
+            JsonNode targetValue = target == RestoreTarget.before ? row.getBeforeValue() : row.getAfterValue();
+            boolean targetDeleted = target == RestoreTarget.before ? row.isBeforeDeleted() : row.isAfterDeleted();
+            if (!sameOverrideState(current, targetValue, targetDeleted)) {
+                changes.add(new OverrideRestoreChange(row, current, targetValue, targetDeleted));
+            }
+        }
+        return changes;
     }
 
     private RestoreResult restoreOverrideState(
@@ -274,22 +373,11 @@ public class VersionHistoryService {
             List<ConfigurationOverrideHistory> history,
             RestoreTarget target,
             UUID actorId,
+            UUID changeRequestId,
             String notes
     ) {
-        List<OverrideRestoreChange> changes = new ArrayList<>();
-
-        for (ConfigurationOverrideHistory row : history) {
-            OverrideState current = readCurrentOverride(
-                    row.getProjectId(), row.getScopeId(), row.getTemplateConfigId(), row.getConfigKey());
-
-            JsonNode targetValue = target == RestoreTarget.before ? row.getBeforeValue() : row.getAfterValue();
-            boolean targetDeleted = target == RestoreTarget.before ? row.isBeforeDeleted() : row.isAfterDeleted();
-            if (sameOverrideState(current, targetValue, targetDeleted)) {
-                continue;
-            }
-            changes.add(new OverrideRestoreChange(row, current, targetValue, targetDeleted));
-        }
-
+        lockScopes(history);
+        List<OverrideRestoreChange> changes = planOverrideRestore(history, target);
         if (changes.isEmpty()) {
             return RestoreResult.noChange("Overrides already match selected " + target + " state");
         }
@@ -297,7 +385,7 @@ public class VersionHistoryService {
         String title = "Restore " + target + " values from "
                 + (original.getTitle() != null ? original.getTitle() : original.getId());
         ChangeSession restoreSession = changeSessionRepository.save(
-                new ChangeSession(ChangeSessionType.rollback, actorId, null, title, notes));
+                new ChangeSession(ChangeSessionType.rollback, actorId, changeRequestId, title, notes));
 
         for (OverrideRestoreChange change : changes) {
             ConfigurationOverrideHistory row = change.row();
@@ -320,33 +408,39 @@ public class VersionHistoryService {
         return RestoreResult.changed(restoreSession.getId());
     }
 
+    private TemplateRestore planTemplateRestore(ConfigurationSnapshot snapshot, RestoreTarget target) {
+        Configuration template = configurationRepository.findById(snapshot.getConfigurationId())
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Template not found"));
+        TemplateVersionState state = target == RestoreTarget.before
+                ? new TemplateVersionState(
+                        snapshot.getVersion(), snapshot.getRawContent(), snapshot.getParsedContent())
+                : templateAfterState(snapshot, template);
+        String rawContent = rawContentInFormat(template.getFormat(), state.rawContent(), state.parsedContent());
+
+        boolean contentChanged = !template.getRawContent().equals(rawContent)
+                || !template.getParsedContent().equals(state.parsedContent());
+        boolean deletionStateChanged = template.isDeleted() && target == RestoreTarget.before;
+        return new TemplateRestore(template, state, rawContent, contentChanged || deletionStateChanged);
+    }
+
     private RestoreResult restoreTemplateState(
             ChangeSession original,
             ConfigurationSnapshot targetSnapshot,
             RestoreTarget target,
             UUID actorId,
+            UUID changeRequestId,
             String notes
     ) {
-        Configuration template = configurationRepository.findById(targetSnapshot.getConfigurationId())
-                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Template not found"));
-        TemplateVersionState targetState = target == RestoreTarget.before
-                ? new TemplateVersionState(
-                        targetSnapshot.getVersion(),
-                        targetSnapshot.getRawContent(),
-                        targetSnapshot.getParsedContent())
-                : templateAfterState(targetSnapshot, template);
-
-        boolean contentChanged = !template.getRawContent().equals(targetState.rawContent())
-                || !template.getParsedContent().equals(targetState.parsedContent());
-        boolean deletionStateChanged = template.isDeleted() && target == RestoreTarget.before;
-        if (!contentChanged && !deletionStateChanged) {
+        TemplateRestore restore = planTemplateRestore(targetSnapshot, target);
+        Configuration template = restore.template();
+        if (!restore.changed()) {
             return RestoreResult.noChange("Template already matches selected version");
         }
 
-        String title = "Restore template " + template.getName() + " to v" + targetState.version()
+        String title = "Restore template " + template.getName() + " to v" + restore.state().version()
                 + " from " + (original.getTitle() != null ? original.getTitle() : original.getId());
         ChangeSession restoreSession = changeSessionRepository.save(
-                new ChangeSession(ChangeSessionType.rollback, actorId, null, title, notes));
+                new ChangeSession(ChangeSessionType.rollback, actorId, changeRequestId, title, notes));
 
         configurationSnapshotRepository.save(new ConfigurationSnapshot(
                 template.getId(),
@@ -357,10 +451,25 @@ public class VersionHistoryService {
                 actorId
         ));
 
-        template.restoreTemplateContent(targetState.rawContent(), targetState.parsedContent());
+        template.restoreTemplateContent(restore.rawContent(), restore.state().parsedContent());
         template.bumpVersion();
 
         return RestoreResult.changed(restoreSession.getId());
+    }
+
+    /**
+     * Snapshots do not record a format. When the template was converted after the snapshot was taken, the old
+     * text no longer fits the current format and is rewritten from the parsed content.
+     */
+    private String rawContentInFormat(ConfigurationFormat format, String rawContent, JsonNode parsedContent) {
+        try {
+            if (contentParser.parse(format, rawContent).equals(parsedContent)) {
+                return rawContent;
+            }
+        } catch (ResponseStatusException otherFormat) {
+            // Not readable in the current format; rewrite it below.
+        }
+        return contentParser.serialize(format, parsedContent);
     }
 
     private SessionDetailResponse overrideSessionDetail(ChangeSession session, String actorName) {
@@ -648,7 +757,8 @@ public class VersionHistoryService {
                         + "(project_id, scope_id, template_config_id, config_key, value, is_deleted, created_by) "
                         + "VALUES (?, ?, ?, ?, ?::jsonb, ?, ?) "
                         + "ON CONFLICT (project_id, scope_id, template_config_id, config_key) "
-                        + "DO UPDATE SET value = EXCLUDED.value, is_deleted = EXCLUDED.is_deleted",
+                        + "DO UPDATE SET value = EXCLUDED.value, is_deleted = EXCLUDED.is_deleted, "
+                        + "lock_version = configuration_overrides.lock_version + 1",
                 projectId,
                 scopeId,
                 templateId,
@@ -741,6 +851,18 @@ public class VersionHistoryService {
     }
 
     private record TemplateVersionState(Integer version, String rawContent, JsonNode parsedContent) {
+    }
+
+    private record TemplateRestore(
+            Configuration template, TemplateVersionState state, String rawContent, boolean changed) {
+    }
+
+    /** The template, or the project and scope of the overrides, that a restore would change. */
+    public record RestoreSubject(UUID templateId, UUID projectId, UUID scopeId) {
+    }
+
+    /** What a restore would change now. The baseline identifies the current state it was computed from. */
+    public record RestorePreview(JsonNode baseline, boolean changed, List<SessionChangeResponse> changes) {
     }
 
     public record RestoreResult(UUID newSessionId, boolean changed, String message) {

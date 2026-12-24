@@ -1,5 +1,6 @@
 package com.cloudnative.project;
 
+import com.cloudnative.configuration.ConfigurationContentParser;
 import com.cloudnative.identity.role.ScopeRepository;
 import com.cloudnative.project.dto.OverrideResponse;
 import com.cloudnative.versioning.VersionHistoryService;
@@ -69,11 +70,18 @@ public class OverrideService {
     ) {
         validateScope(projectId, scopeId);
 
+        scopeRepository.findLockedById(scopeId)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Project scope not found"));
         Optional<ConfigurationOverride> existing =
                 overrideRepository.findByProjectIdAndScopeIdAndTemplateConfigIdAndConfigKey(
                         projectId, scopeId, templateId, configKey);
         JsonNode beforeValue = existing.map(ConfigurationOverride::getValue).orElse(null);
         boolean beforeDeleted = existing.map(ConfigurationOverride::isDeleted).orElse(false);
+
+        if (!deleted && ConfigurationContentParser.containsMask(value)) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "Masked placeholders cannot be saved as overrides; provide a new value or keep the existing override");
+        }
 
         if (deleted) {
             existing.ifPresent(ConfigurationOverride::markDeleted);

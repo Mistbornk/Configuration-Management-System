@@ -1,6 +1,8 @@
 package com.cloudnative.identity.role;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.repository.query.Param;
@@ -17,6 +19,11 @@ public interface UserRoleAssignmentRepository extends JpaRepository<UserRoleAssi
 
     @Query("select count(assignment) > 0 from UserRoleAssignment assignment where assignment.user.id = :userId and assignment.role = :role")
     boolean existsByUserIdAndRole(@Param("userId") UUID userId, @Param("role") UserRole role);
+
+    /** Locks the rows so that two admins cannot demote each other at the same time. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select assignment from UserRoleAssignment assignment where assignment.role = :role order by assignment.id")
+    List<UserRoleAssignment> findLockedByRole(@Param("role") UserRole role);
 
     @Modifying
     @Query("delete from UserRoleAssignment assignment where assignment.user.id = :userId")

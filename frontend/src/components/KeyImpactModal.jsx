@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { fetchProjectScopeConfig } from '../api/projects.js';
 import { motion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -25,8 +26,9 @@ function getProjectScopeStatus(project, overridesForKey) {
   const pins = overridesForKey.filter((o) => o.project === project.name);
   const pinIndex = new Map(pins.map((p) => [`${p.site}|${p.env}`, p.defaultValue]));
   const scopes = [];
-  project.sites.forEach((site) => {
-    project.environments.forEach((env) => {
+  (project.scopes ?? []).forEach((scope) => {
+      const site = scope.siteName;
+      const env = scope.environmentName;
       const pinnedValue = pinIndex.get(`${site}|${env}`);
       scopes.push({
         site,
@@ -34,7 +36,6 @@ function getProjectScopeStatus(project, overridesForKey) {
         isPinned: pinnedValue !== undefined,
         pinnedValue: pinnedValue ?? null,
       });
-    });
   });
   return {
     scopes,
@@ -49,12 +50,35 @@ export function KeyImpactModal({
   templates,
   projects,
   initialMode = 'view',
+  token,
+  canWrite = false,
   onSubmit,
   onClose,
 }) {
+  const candidates = templates.filter((template) => template.keys.some((key) => key.key === keyName));
+  const [sourceId, setSourceId] = useState(candidates[0]?.id ?? '');
+  const [loadedProjects, setLoadedProjects] = useState(projects);
+  const [loading, setLoading] = useState(Boolean(token));
+  const [error, setError] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    setLoading(true);
+    setLoadFailed(false);
+    Promise.all(projects.map(async (project) => ({ ...project,
+      scopes: await Promise.all((project.scopes ?? []).map(async (scope) => ({ ...scope,
+        sections: (await fetchProjectScopeConfig(project.id, scope.id, token)).sections,
+      }))),
+    }))).then((rows) => { if (!cancelled) { setLoadedProjects(rows); setError(''); } })
+      .catch((failure) => { if (!cancelled) { setError(failure.message); setLoadFailed(true); } })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [projects, token]);
   const impact = useMemo(
-    () => analyzeKey(keyName, templates, projects),
-    [keyName, templates, projects],
+    () => analyzeKey(keyName, templates.filter((template) => template.id === sourceId), loadedProjects),
+    [keyName, templates, loadedProjects, sourceId],
   );
   const { sources, inheritedBy, overrides, totals } = impact;
   const notDefined = sources.length === 0 && inheritedBy.length === 0 && overrides.length === 0;
@@ -63,23 +87,26 @@ export function KeyImpactModal({
     sources[0]?.keys.find((k) => k.key === keyName)?.defaultValue ?? '';
   const sourceTemplateName = sources[0]?.name ?? null;
 
-  const [mode, setMode] = useState(initialMode);
+  const [mode, setMode] = useState(canWrite ? initialMode : 'view');
   const [newValue, setNewValue] = useState(currentDefault);
   const [reason, setReason] = useState('');
 
   const willReceive = inheritedBy.filter(
-    ({ project }) => !project.overrides.includes(keyName),
+    ({ project }) => !overrides.some((override) => override.project === project.name),
   );
   const partiallyReceive = inheritedBy.filter(({ project }) =>
-    project.overrides.includes(keyName),
+    overrides.some((override) => override.project === project.name),
   );
 
   const changed = newValue.trim() !== currentDefault.trim();
-  const canSubmit = changed && !notDefined;
+  const canSubmit = changed && !notDefined && canWrite && !loading && !loadFailed && !submitting;
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!canSubmit) return;
-    onSubmit?.({
+    setSubmitting(true);
+    setError('');
+    try { await onSubmit?.({
+      sourceTemplateId: sourceId,
       keyName,
       from: currentDefault,
       to: newValue,
@@ -87,7 +114,8 @@ export function KeyImpactModal({
       affectedProjects: willReceive.length + partiallyReceive.length,
       pinnedScopes: overrides.length,
       sourceTemplate: sourceTemplateName,
-    });
+    }); } catch (failure) { setError(failure.message); }
+    finally { setSubmitting(false); }
   };
 
   return (
@@ -111,8 +139,19 @@ export function KeyImpactModal({
           mode={mode}
           onClose={onClose}
           onSwitchMode={setMode}
-          canPropose={!notDefined}
+          canPropose={canWrite && !notDefined && !loading}
         />
+
+        <label className="px-6 py-3 text-sm">Source template
+          <select aria-label="Source template" value={sourceId} disabled={submitting} onChange={(event) => {
+            setSourceId(event.target.value);
+            setNewValue(candidates.find((entry) => entry.id === event.target.value)?.keys.find((key) => key.key === keyName)?.defaultValue ?? '');
+          }} className="ml-3 border rounded p-2">
+            {candidates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+          </select>
+        </label>
+        {loading ? <p className="px-6">Loading current scope usage...</p> : null}
+        {error ? <p role="alert" className="px-6 text-red-600">{error}</p> : null}
 
         {mode === 'view' ? (
           <StatsRow totals={totals} />

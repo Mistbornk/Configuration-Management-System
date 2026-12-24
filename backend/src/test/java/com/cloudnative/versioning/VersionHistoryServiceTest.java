@@ -115,9 +115,10 @@ class VersionHistoryServiceTest {
             return saved;
         });
 
-        UUID result = service().rollback(originalSessionId, actorId, "restore previous value");
+        VersionHistoryService.RestoreResult result = service().restoreSessionState(
+                originalSessionId, RestoreTarget.before, actorId, null, "restore previous value");
 
-        assertThat(result).isEqualTo(rollbackSessionId);
+        assertThat(result.newSessionId()).isEqualTo(rollbackSessionId);
         assertThat(template.getRawContent()).isEqualTo("{\"replicas\":1}");
         assertThat(template.getParsedContent()).isEqualTo(oldContent);
         assertThat(template.getVersion()).isEqualTo(3);
@@ -193,7 +194,7 @@ class VersionHistoryServiceTest {
         });
 
         VersionHistoryService.RestoreResult result =
-                service().restoreSessionState(originalSessionId, RestoreTarget.after, actorId, "restore v2");
+                service().restoreSessionState(originalSessionId, RestoreTarget.after, actorId, null, "restore v2");
 
         assertThat(result.changed()).isTrue();
         assertThat(result.newSessionId()).isEqualTo(restoreSessionId);
@@ -259,7 +260,7 @@ class VersionHistoryServiceTest {
         });
 
         VersionHistoryService.RestoreResult result =
-                service().restoreSessionState(originalSessionId, RestoreTarget.after, actorId, "restore after");
+                service().restoreSessionState(originalSessionId, RestoreTarget.after, actorId, null, "restore after");
 
         assertThat(result.changed()).isTrue();
         assertThat(result.newSessionId()).isEqualTo(restoreSessionId);
@@ -418,11 +419,11 @@ class VersionHistoryServiceTest {
         UUID sessionId = UUID.randomUUID();
         UUID actorId = UUID.randomUUID();
 
-        assertThatThrownBy(() -> service().restoreSessionState(sessionId, null, actorId, "notes"))
+        assertThatThrownBy(() -> service().restoreSessionState(sessionId, null, actorId, null, "notes"))
                 .hasMessageContaining("Restore target is required");
 
         when(changeSessionRepository.findById(sessionId)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service().restoreSessionState(sessionId, RestoreTarget.before, actorId, "notes"))
+        assertThatThrownBy(() -> service().restoreSessionState(sessionId, RestoreTarget.before, actorId, null, "notes"))
                 .hasMessageContaining("Change session not found");
 
         ChangeSession session = session(sessionId, ChangeSessionType.direct, actorId, "No changes");
@@ -430,7 +431,7 @@ class VersionHistoryServiceTest {
         when(configurationSnapshotRepository.findFirstBySessionId(sessionId)).thenReturn(Optional.empty());
         when(overrideHistoryRepository.findBySessionId(sessionId)).thenReturn(List.of());
 
-        assertThatThrownBy(() -> service().restoreSessionState(sessionId, RestoreTarget.before, actorId, "notes"))
+        assertThatThrownBy(() -> service().restoreSessionState(sessionId, RestoreTarget.before, actorId, null, "notes"))
                 .hasMessageContaining("Change session has no changes to restore");
     }
 
@@ -444,7 +445,8 @@ class VersionHistoryServiceTest {
                 scopeRepository,
                 projectRepository,
                 jdbcTemplate,
-                objectMapper
+                objectMapper,
+                new com.cloudnative.configuration.ConfigurationContentParser(objectMapper)
         );
     }
 

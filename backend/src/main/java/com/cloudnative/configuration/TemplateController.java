@@ -45,8 +45,8 @@ public class TemplateController {
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @Valid @RequestBody TemplateCreateRequest request
     ) {
-        roleGuard.requireWriterOrAdmin(authenticatedUser);
-        TemplateResponse response = templateMetadataService.describe(configurationService.createTemplate(request));
+        UUID actorId = roleGuard.requireWriterOrAdmin(authenticatedUser);
+        TemplateResponse response = templateMetadataService.describe(configurationService.createTemplate(request, actorId));
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -64,6 +64,7 @@ public class TemplateController {
 
     @GetMapping("/{id}/impact")
     public List<TemplateImpactResponse> findImpact(@PathVariable UUID id) {
-        return projectCompositionService.findTemplateImpact(id);
+        return projectCompositionService.findTemplateImpact(id).stream()
+                .filter(impact -> roleGuard.canRead(impact.projectId(), impact.scopeId())).toList();
     }
 }

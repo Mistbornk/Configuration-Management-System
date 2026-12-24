@@ -71,8 +71,7 @@ class JpaAuthServiceTest {
                 projectRepository,
                 scopeRepository,
                 passwordEncoder,
-                jwtTokenService,
-                "admin"
+                jwtTokenService
         );
     }
 
@@ -86,21 +85,26 @@ class JpaAuthServiceTest {
     }
 
     @Test
-    void registerAllowsAdminQuickCredentialBypassingMinimumLength() {
-        RegisterRequest request = new RegisterRequest("admin", "admin", List.of());
-        UserAccount savedUser = user(USER_ID, "admin", true, null);
+    void registerRejectsWeakAdminPassword() {
+        assertThatThrownBy(() -> service().register(new RegisterRequest("admin", "admin", List.of())))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("password must");
+    }
 
-        when(userAccountRepository.existsByUsernameIgnoreCase("admin")).thenReturn(false);
-        when(roleSelectionValidator.validateAndResolve(List.of())).thenReturn(List.of());
-        when(passwordEncoder.encode("admin")).thenReturn("encoded-admin");
-        when(userAccountRepository.saveAndFlush(any(UserAccount.class))).thenReturn(savedUser);
-        when(userRoleAssignmentRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        when(jwtTokenService.generateToken(USER_ID, "admin")).thenReturn("token-admin");
+    @Test
+    void registerCannotGrantAdminOrWriter() {
+        for (var role : List.of(UserRole.admin, UserRole.writer, UserRole.approver)) {
+            assertThatThrownBy(() -> service().register(new RegisterRequest("alice", "password123",
+                    List.of(new RoleSelectionRequest(role, null, null)))))
+                    .isInstanceOf(ResponseStatusException.class).hasMessageContaining("Registration only grants");
+        }
+    }
 
-        AuthResponse response = service().register(request);
-
-        assertThat(response.user().username()).isEqualTo("admin");
-        assertThat(response.roles()).extracting(role -> role.role()).containsExactly(UserRole.reader);
+    @Test
+    void readerCannotChangeOwnRoles() {
+        assertThatThrownBy(() -> service().updateCurrentUserRoles(USER_ID,
+                new UpdateRolesRequest(List.of(new RoleSelectionRequest(UserRole.admin, null, null)))))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("admin role is required");
+        org.mockito.Mockito.verifyNoInteractions(userAccountRepository);
     }
 
     @Test
@@ -174,6 +178,7 @@ class JpaAuthServiceTest {
 
     @Test
     void updateCurrentUserRolesReplacesAssignments() {
+        when(userRoleAssignmentRepository.existsByUserIdAndRole(USER_ID, UserRole.admin)).thenReturn(true);
         UserAccount user = user(USER_ID, "alice", true, null);
         UpdateRolesRequest request = new UpdateRolesRequest(List.of(
                 new RoleSelectionRequest(UserRole.writer, null, null)
@@ -185,6 +190,9 @@ class JpaAuthServiceTest {
         when(userAccountRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         when(roleSelectionValidator.validateAndResolve(request.roleSelections())).thenReturn(resolvedSelections);
         when(userRoleAssignmentRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(userRoleAssignmentRepository.findLockedByRole(UserRole.admin)).thenReturn(List.of(
+                new UserRoleAssignment(user, UserRole.admin, null, null),
+                new UserRoleAssignment(user(TARGET_USER_ID, "bob", true, null), UserRole.admin, null, null)));
 
         AuthProfileResponse response = service().updateCurrentUserRoles(USER_ID, request);
 
@@ -260,6 +268,26 @@ class JpaAuthServiceTest {
         verify(userRoleAssignmentRepository).deleteAllByUserId(TARGET_USER_ID);
         assertThat(response.user().username()).isEqualTo("bob");
         assertThat(response.roles()).extracting(role -> role.role()).containsExactly(UserRole.approver);
+    }
+
+    @Test
+    void lastActiveAdminCannotBeDemoted() {
+        UserAccount admin = user(USER_ID, "alice", true, null);
+        UserAccount inactive = user(TARGET_USER_ID, "bob", false, null);
+        UpdateRolesRequest request = new UpdateRolesRequest(List.of(new RoleSelectionRequest(UserRole.writer, null, null)));
+        when(userRoleAssignmentRepository.existsByUserIdAndRole(USER_ID, UserRole.admin)).thenReturn(true);
+        when(userAccountRepository.findById(USER_ID)).thenReturn(Optional.of(admin));
+        when(roleSelectionValidator.validateAndResolve(any())).thenReturn(List.of(
+                new RoleSelectionValidator.ResolvedRoleSelection(UserRole.writer, null, null)));
+        when(userRoleAssignmentRepository.findLockedByRole(UserRole.admin)).thenReturn(List.of(
+                new UserRoleAssignment(admin, UserRole.admin, null, null),
+                new UserRoleAssignment(inactive, UserRole.admin, null, null)));
+
+        assertThatThrownBy(() -> service().updateCurrentUserRoles(USER_ID, request))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("409");
+        assertThatThrownBy(() -> service().updateUserRolesAsAdmin(USER_ID, USER_ID, request))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("409");
+        verify(userRoleAssignmentRepository, org.mockito.Mockito.never()).deleteAllByUserId(any());
     }
 
     private UserAccount user(UUID id, String username, boolean active, LocalDateTime lastLoginAt) {

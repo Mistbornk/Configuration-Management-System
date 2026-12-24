@@ -118,20 +118,22 @@ function installFetchMock() {
       });
     }
 
+    if (url.endsWith('/api/catalog/summary')) return jsonResponse(200, { projects: projectFixture.length, templates: templateFixture.length, templatesByType: [] });
+
     if (url.endsWith('/api/configurations') && method === 'GET') {
       return jsonResponse(200, configurationFixture);
     }
 
-    if (url.endsWith('/api/templates') && method === 'GET') {
-      return jsonResponse(200, templateFixture);
+    if (url.includes('/api/catalog/templates?') && method === 'GET') {
+      return jsonResponse(200, { items: templateFixture, nextPage: null });
     }
 
     if (url.endsWith('/api/template-types') && method === 'GET') {
       return jsonResponse(200, templateTypeFixture);
     }
 
-    if (url.endsWith('/api/projects') && method === 'GET') {
-      return jsonResponse(200, projectFixture);
+    if (url.includes('/api/catalog/projects?') && method === 'GET') {
+      return jsonResponse(200, { items: projectFixture, nextPage: null });
     }
 
     return jsonResponse(404, { message: `Unhandled test route: ${method} ${url}` });
@@ -176,25 +178,10 @@ describe('App auth + workspace integration', () => {
     expect(stored.token).toBe('valid-token');
   });
 
-  it('supports quick admin test sign-in', async () => {
+  it('requires explicit credentials instead of an admin shortcut', async () => {
     render(<App />);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Admin_Test' }));
-
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
-
-    await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith(
-        'http://localhost:8080/api/auth/login',
-        expect.objectContaining({
-          method: 'POST',
-          body: JSON.stringify({
-            username: 'admin',
-            password: 'admin',
-          }),
-        }),
-      );
-    });
+    await screen.findByRole('button', { name: 'Sign In' });
+    expect(screen.queryByRole('button', { name: 'Admin_Test' })).not.toBeInTheDocument();
   });
 
   it('shows backend template and project data in Search after login', async () => {

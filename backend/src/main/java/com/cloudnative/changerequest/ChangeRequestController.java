@@ -37,18 +37,22 @@ public class ChangeRequestController {
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @Valid @RequestBody ChangeRequestCreateRequest request
     ) {
-        UUID requesterId = roleGuard.requireWriterOrAdminFor(authenticatedUser, request.projectId());
+        roleGuard.requireAuthenticated(authenticatedUser);
+        ChangeRequestService.Subject subject = changeRequestService.resolveSubject(request);
+        UUID requesterId = roleGuard.requireWriterOrAdminFor(
+                authenticatedUser, subject.projectId(), subject.scopeId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(changeRequestService.open(request, requesterId));
     }
 
     @GetMapping
     public List<ChangeRequestSummaryResponse> list() {
-        return changeRequestService.list();
+        return changeRequestService.list().stream().filter(request -> canRead(request.id())).toList();
     }
 
     @GetMapping("/{id}")
     public ChangeRequestDetailResponse detail(@PathVariable UUID id) {
+        roleGuard.requireRead(changeRequestService.findProjectId(id), changeRequestService.findScopeId(id));
         return changeRequestService.detail(id);
     }
 
@@ -60,7 +64,7 @@ public class ChangeRequestController {
     ) {
         roleGuard.requireAuthenticated(authenticatedUser);
         UUID projectId = changeRequestService.findProjectId(id);
-        UUID approverId = roleGuard.requireApproverOrAdminFor(authenticatedUser, projectId);
+        UUID approverId = roleGuard.requireApproverOrAdminFor(authenticatedUser, projectId, changeRequestService.findScopeId(id));
         return changeRequestService.approve(id, approverId, request == null ? null : request.notes());
     }
 
@@ -72,7 +76,7 @@ public class ChangeRequestController {
     ) {
         roleGuard.requireAuthenticated(authenticatedUser);
         UUID projectId = changeRequestService.findProjectId(id);
-        UUID approverId = roleGuard.requireApproverOrAdminFor(authenticatedUser, projectId);
+        UUID approverId = roleGuard.requireApproverOrAdminFor(authenticatedUser, projectId, changeRequestService.findScopeId(id));
         return changeRequestService.reject(id, approverId, request == null ? null : request.notes());
     }
 
@@ -84,7 +88,10 @@ public class ChangeRequestController {
     ) {
         roleGuard.requireAuthenticated(authenticatedUser);
         UUID projectId = changeRequestService.findProjectId(id);
-        UUID authorId = roleGuard.requireWriterOrAdminFor(authenticatedUser, projectId);
+        UUID authorId = roleGuard.requireWriterOrAdminFor(authenticatedUser, projectId, changeRequestService.findScopeId(id));
         return changeRequestService.comment(id, authorId, request.body());
+    }
+    private boolean canRead(UUID id) {
+        return roleGuard.canRead(changeRequestService.findProjectId(id), changeRequestService.findScopeId(id));
     }
 }

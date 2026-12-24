@@ -20,7 +20,6 @@ import com.cloudnative.identity.role.UserRoleAssignmentRepository;
 import com.cloudnative.identity.security.JwtTokenService;
 import com.cloudnative.identity.user.UserAccount;
 import com.cloudnative.identity.user.UserAccountRepository;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,7 +46,6 @@ public class JpaAuthService implements AuthService {
     private final ScopeRepository scopeRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenService jwtTokenService;
-    private final String quickAdminPassword;
 
     public JpaAuthService(
             UserAccountRepository userAccountRepository,
@@ -56,8 +54,7 @@ public class JpaAuthService implements AuthService {
             ProjectRepository projectRepository,
             ScopeRepository scopeRepository,
             PasswordEncoder passwordEncoder,
-            JwtTokenService jwtTokenService,
-            @Value("${QUICK_ADMIN_PASSWORD:${app.security.quick-admin-password:admin}}") String quickAdminPassword
+            JwtTokenService jwtTokenService
     ) {
         this.userAccountRepository = userAccountRepository;
         this.userRoleAssignmentRepository = userRoleAssignmentRepository;
@@ -66,12 +63,15 @@ public class JpaAuthService implements AuthService {
         this.scopeRepository = scopeRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenService = jwtTokenService;
-        this.quickAdminPassword = quickAdminPassword;
     }
 
     @Override
     @Transactional
     public AuthResponse register(RegisterRequest request) {
+        if (request.roleSelections() != null && request.roleSelections().stream().anyMatch(
+                role -> role.role() != UserRole.reader || role.projectId() != null || role.scopeId() != null)) {
+            throw new ResponseStatusException(FORBIDDEN, "Registration only grants the reader role; ask an administrator for access");
+        }
         String normalizedUsername = request.username().trim();
         ensurePasswordPolicy(normalizedUsername, request.password());
 
@@ -139,6 +139,7 @@ public class JpaAuthService implements AuthService {
     @Override
     @Transactional
     public AuthProfileResponse updateCurrentUserRoles(UUID userId, UpdateRolesRequest request) {
+        ensureAdmin(userId);
         UserAccount userAccount = userAccountRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "invalid token subject"));
 
@@ -146,6 +147,7 @@ public class JpaAuthService implements AuthService {
                 roleSelectionValidator.validateAndResolve(request.roleSelections())
         );
 
+        ensureAdminRemains(userId, resolvedSelections);
         userRoleAssignmentRepository.deleteAllByUserId(userId);
 
         List<UserRoleAssignment> savedAssignments = userRoleAssignmentRepository.saveAll(
@@ -209,6 +211,7 @@ public class JpaAuthService implements AuthService {
                 roleSelectionValidator.validateAndResolve(request.roleSelections())
         );
 
+        ensureAdminRemains(targetUserId, resolvedSelections);
         userRoleAssignmentRepository.deleteAllByUserId(targetUserId);
 
         List<UserRoleAssignment> savedAssignments = userRoleAssignmentRepository.saveAll(
@@ -260,20 +263,25 @@ public class JpaAuthService implements AuthService {
         }
     }
 
-    private void ensurePasswordPolicy(String username, String password) {
-        if (isAdminTestCredential(username, password)) {
+    private void ensureAdminRemains(UUID userId, List<RoleSelectionValidator.ResolvedRoleSelection> selections) {
+        if (selections.stream().anyMatch(selection -> selection.role() == UserRole.admin)) {
             return;
         }
+        if (!userRoleAssignmentRepository.existsByUserIdAndRole(userId, UserRole.admin)) {
+            return;
+        }
+        boolean anotherAdmin = userRoleAssignmentRepository.findLockedByRole(UserRole.admin).stream()
+                .map(UserRoleAssignment::getUser)
+                .anyMatch(user -> user.isActive() && !user.getId().equals(userId));
+        if (!anotherAdmin) {
+            throw new ResponseStatusException(CONFLICT, "At least one active administrator must remain");
+        }
+    }
 
+    private void ensurePasswordPolicy(String username, String password) {
         if (password == null || password.length() < 8) {
             throw new ResponseStatusException(BAD_REQUEST, "password must be at least 8 characters");
         }
     }
 
-    private boolean isAdminTestCredential(String username, String password) {
-        return "admin".equalsIgnoreCase(username)
-                && quickAdminPassword != null
-                && !quickAdminPassword.isBlank()
-                && quickAdminPassword.equals(password);
-    }
 }

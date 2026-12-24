@@ -1,13 +1,29 @@
 # Backend
 
+權限、首次管理員設定、V13 migration 與核准衝突處理請見 [工作流程修補說明](../docs/workflow-hardening.md)。
+
 這個 backend 是 SSOT Configuration System 的 Spring Boot API。資料庫使用 PostgreSQL，schema 由 Flyway migration 管理。
+
+開發、Maven 編譯、GitHub Actions 與 Docker build/runtime 統一使用 **Java 21**。
+啟動前可用 `java -version` 和 `mvn -version` 確認 JDK。
+
+## 實際架構
+
+後端是單一 Spring Boot 應用，依 domain 分為 `identity`、`configuration`、
+`project`、`changerequest`、`versioning`、`exporting`，透過 Spring Data JPA 共用
+PostgreSQL。部署多個 replica 時，每個 replica 都執行完整應用；目前沒有 Redis、
+RabbitMQ 或獨立 worker 整合。JWT 驗證不使用 server-side HTTP session。
+
+前端在開發模式直接呼叫 8080 的 API；production-like Compose 由 Nginx 轉送
+同來源的 `/api/*`。`/api/health` 僅回報 API 存活；
+`/actuator/health/readiness` 會檢查資料庫，`/actuator/prometheus` 提供監控指標。
 
 ## 你平常要怎麼管理
 
 最重要的規則：
 
 - DB schema 不靠 Hibernate 自動改表，統一寫 Flyway migration。
-- API 功能依 domain 分 package，目前 `configuration` 已經開始實作。
+- API 功能依 domain 分 package，既有功能涵蓋驗證、設定、專案、變更審核、版本與匯出。
 - `configurations` 是 template/source config，`rendered_configs` 是之後算出來的快取，不是 source of truth。
 - 刪除類操作先傾向 archive/status change，不要真的刪資料。
 
@@ -31,9 +47,18 @@ POST   /api/template-types
 GET    /api/templates
 POST   /api/templates
 GET    /api/templates/{id}
-PUT    /api/templates/{id}
-DELETE /api/templates/{id}
+GET    /api/templates/{id}/impact
 ```
+
+Template 的修改與刪除走 `/api/change-requests` 建立及審核流程，
+目前沒有直接的 `PUT /api/templates/{id}` 或 `DELETE /api/templates/{id}`。
+
+變更申請的 `targetKind` 有四種，都要由 approver 或 admin 核准後才會套用：
+
+- `template`：修改或刪除範本。
+- `override`：修改專案 scope 的覆寫值。
+- `restore`：還原某次變更之前或之後的值（`sourceSessionId`、`restoreTarget`）。
+- `selection`：更換專案預設 scope 的範本（`projectId`、`templateSelections`、`baseTemplateSelections`）。
 
 Project API:
 
@@ -41,11 +66,22 @@ Project API:
 GET /api/projects
 POST /api/projects
 GET /api/projects/{id}
-PUT /api/projects/{id}/templates
+PATCH /api/projects/{id}
+DELETE /api/projects/{id}
+POST /api/projects/{id}/clone
+POST /api/projects/{id}/scopes
+DELETE /api/projects/{projectId}/scopes/{scopeId}
 GET /api/projects/{projectId}/scopes/{scopeId}/config
 ```
 
-`GET /api/projects/{projectId}/scopes/{scopeId}/config` returns the selected Project scope as template sections. Each section includes template type, template name, format, status, raw content, parsed content, key paths, and priority.
+其他 domain 的主要 API：
+
+- `/api/auth`：註冊、登入、目前使用者、角色及管理員使用者管理。
+- `/api/change-requests`：新增、查詢、approve/reject 及留言。
+- `/api/versions/sessions`：歷史紀錄（唯讀）；還原請透過 `/api/change-requests` 送審。
+- `/api/exports/preview`、`/api/exports/download`：設定匯出。
+
+`GET /api/projects/{projectId}/scopes/{scopeId}/config` returns the selected Project scope as template sections. Each section includes template type, template name, format, status, raw content, parsed content, key paths, version, and priority. A scope without its own template selections returns those of the project's default scope.
 
 主要程式在：
 
@@ -88,7 +124,6 @@ docker start cloud-native-postgres
 DATABASE_URL=jdbc:postgresql://localhost:5432/cloud_native_db
 DATABASE_USERNAME=cloudnative
 DATABASE_PASSWORD=cloudnative
-QUICK_ADMIN_PASSWORD=optional local quick-login password
 ```
 
 backend 會讀這些設定：
@@ -104,6 +139,8 @@ export DATABASE_URL=jdbc:postgresql://localhost:5432/your_db
 export DATABASE_USERNAME=your_user
 export DATABASE_PASSWORD=your_password
 ```
+
+`prod` profile（Docker image 預設）必須另外設定 `JWT_SECRET`；沒有設定時服務會拒絕啟動，不會退回開發用的預設值。
 
 ## 啟動 backend
 
@@ -271,10 +308,14 @@ target/site/jacoco/index.html
 
 ## 測試 API
 
+以下 API 需要登入取得的 JWT。先設定 `TOKEN` 為 `/api/auth/login` 回傳的 token；
+新增、修改與封存操作需要 writer 或 admin 權限。
+
 Create configuration:
 
 ```bash
 curl -X POST http://localhost:8080/api/configurations \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "payment-service-defaults",
@@ -298,6 +339,7 @@ Properties example:
 
 ```bash
 curl -X POST http://localhost:8080/api/configurations \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "payment-service-properties",
@@ -320,19 +362,20 @@ curl -X POST http://localhost:8080/api/configurations \
 List configurations:
 
 ```bash
-curl http://localhost:8080/api/configurations
+curl http://localhost:8080/api/configurations -H "Authorization: Bearer $TOKEN"
 ```
 
 Get one configuration:
 
 ```bash
-curl http://localhost:8080/api/configurations/<configuration-id>
+curl 'http://localhost:8080/api/configurations/<configuration-id>' -H "Authorization: Bearer $TOKEN"
 ```
 
 Update configuration:
 
 ```bash
-curl -X PUT http://localhost:8080/api/configurations/<configuration-id> \
+curl -X PUT 'http://localhost:8080/api/configurations/<configuration-id>' \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "payment-service-production",
@@ -345,7 +388,7 @@ curl -X PUT http://localhost:8080/api/configurations/<configuration-id> \
 Archive configuration:
 
 ```bash
-curl -X DELETE http://localhost:8080/api/configurations/<configuration-id>
+curl -X DELETE 'http://localhost:8080/api/configurations/<configuration-id>' -H "Authorization: Bearer $TOKEN"
 ```
 
 `DELETE` 目前不會真的刪除資料，而是把 `status` 改成 `archived`。
@@ -415,7 +458,7 @@ FROM configurations;
 如果要加欄位、加表、加 index，新增下一個 migration：
 
 ```text
-src/main/resources/db/migration/V2__describe_your_change.sql
+src/main/resources/db/migration/V13__describe_your_change.sql
 ```
 
 例如：
@@ -429,12 +472,12 @@ ADD COLUMN description text;
 
 ## 新增後端功能的方式
 
-以一個 domain 為單位建 package，例如下一個可能是：
+以 domain 為單位組織 package，優先擴充既有 package，例如：
 
 ```text
 src/main/java/com/cloudnative/project/
-src/main/java/com/cloudnative/scope/
-src/main/java/com/cloudnative/override/
+src/main/java/com/cloudnative/changerequest/
+src/main/java/com/cloudnative/versioning/
 ```
 
 每個 domain 建議照這個順序：
@@ -474,8 +517,10 @@ mvn test
 
 目前測試包含：
 
-- migration 檔案檢查
-- Configuration Controller 的 create/list/get-by-id 測試
+- migration、設定解析、範本與專案組合
+- 使用者驗證、JWT、權限與 API controller
+- 變更審核、版本還原、覆寫與匯出
+- PostgreSQL/Testcontainers integration test（預設跳過，執行方式見上方）
 
 ## 設定檔
 
@@ -504,6 +549,7 @@ DATABASE_URL
 DATABASE_USERNAME
 DATABASE_PASSWORD
 SERVER_PORT
+JWT_SECRET
 CORS_ALLOWED_ORIGINS
 JPA_DDL_AUTO
 ```
@@ -519,8 +565,6 @@ http://localhost:5173
 http://localhost:3000
 http://127.0.0.1:5173
 http://127.0.0.1:3000
-https://hoppscotch.io
-https://*.hoppscotch.io
 ```
 
 如果你用自己的前端 domain 或不同 port，要啟動 backend 前設定：
@@ -529,4 +573,4 @@ https://*.hoppscotch.io
 export CORS_ALLOWED_ORIGINS=http://localhost:5173,https://your-frontend.example.com
 ```
 
-Hoppscotch 網頁版打本機 API 時，browser 可能會送 private network preflight；backend 的 CORS config 已允許這個 dev 情境。
+要用 Hoppscotch 網頁版打本機 API，請自行把 `https://hoppscotch.io` 加進 `CORS_ALLOWED_ORIGINS`；browser 可能送出的 private network preflight，backend 的 CORS config 已允許。

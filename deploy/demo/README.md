@@ -30,13 +30,11 @@ Services:
 
 ```text
 Load balancer: http://127.0.0.1:8088
-RabbitMQ UI:   http://127.0.0.1:15672
-RabbitMQ user: cloudnative / cloudnative
 ```
 
 ## Stop
 
-Stop the demo environment while keeping PostgreSQL and Redis data:
+Stop the demo environment while keeping PostgreSQL data:
 
 ```bash
 docker compose -f deploy/demo/compose.yml down
@@ -55,7 +53,7 @@ docker-compose -f deploy/demo/compose.yml down -v
 ```
 
 Use `down` after a normal demo. Use `down -v` only when you want to restart from
-a clean database and cache.
+a clean database.
 
 ## Load Balancing Demo
 
@@ -94,9 +92,11 @@ The service should continue responding through the remaining backend replicas.
 ## Scope
 
 This is a single-machine deployment demo. It shows containerization, horizontal
-backend replicas, a reverse proxy / load balancer, PostgreSQL, Redis, and a
-message broker. It does not claim to provide true multi-machine high
-availability, multi-region failover, database sharding, or Redis clustering.
+backend replicas, a reverse proxy / load balancer, and PostgreSQL. The application
+does not use Redis or RabbitMQ, so neither is included. This stack has no frontend
+container; use `deploy/production-like/` for the complete application and monitoring.
+It does not provide multi-machine high availability, multi-region failover, or
+database sharding.
 
 The production pattern is:
 

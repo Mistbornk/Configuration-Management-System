@@ -73,4 +73,51 @@ class ConfigurationContentParserTest {
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("400 BAD_REQUEST");
     }
+
+    @org.junit.jupiter.api.Test
+    void maskedListItemsKeepTheirOwnSecretWhenItemsAreRemovedMovedOrEdited() throws Exception {
+        String earlier = "[{'name':'a','port':1,'password':'pa'},{'name':'b','port':1,'password':'pb'}]";
+
+        assertPreserved(earlier, "[{'name':'b','port':1,'password':'MASK'}]",
+                "[{'name':'b','port':1,'password':'pb'}]");
+        assertPreserved(earlier, "[{'name':'b','port':1,'password':'MASK'},{'name':'a','port':1,'password':'MASK'}]",
+                "[{'name':'b','port':1,'password':'pb'},{'name':'a','port':1,'password':'pa'}]");
+        assertPreserved(earlier, "[{'name':'a','port':2,'password':'MASK'},{'name':'b','port':1,'password':'MASK'}]",
+                "[{'name':'a','port':2,'password':'pa'},{'name':'b','port':1,'password':'pb'}]");
+        assertPreserved(earlier, "[{'name':'n','port':9,'password':'new'},{'name':'a','port':1,'password':'MASK'},{'name':'b','port':1,'password':'MASK'}]",
+                "[{'name':'n','port':9,'password':'new'},{'name':'a','port':1,'password':'pa'},{'name':'b','port':1,'password':'pb'}]");
+    }
+
+    @org.junit.jupiter.api.Test
+    void ambiguousMaskedListItemsAreRejected() {
+        String twins = "[{'name':'x','password':'p1'},{'name':'x','password':'p2'}]";
+        String users = "[{'name':'a','port':1,'password':'pa'},{'name':'b','port':2,'password':'pb'}]";
+
+        // One of two identical-looking items was removed.
+        assertRejected(twins, "[{'name':'x','password':'MASK'}]");
+        // Swapped and edited at once: each resembles the other position's item.
+        assertRejected(users, "[{'name':'b','port':9,'password':'MASK'},{'name':'a','port':9,'password':'MASK'}]");
+        // Removed one item and edited the other.
+        assertRejected(users, "[{'name':'b','port':9,'password':'MASK'}]");
+    }
+
+    private void assertPreserved(String earlier, String proposed, String expected) throws Exception {
+        org.assertj.core.api.Assertions.assertThat(preserve(earlier, proposed)).isEqualTo(json(expected));
+    }
+
+    private void assertRejected(String earlier, String proposed) {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> preserve(earlier, proposed))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("Cannot tell which list item");
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode preserve(String earlier, String proposed) throws Exception {
+        return new ConfigurationContentParser(new com.fasterxml.jackson.databind.ObjectMapper())
+                .preserveSecrets(json(proposed), json(earlier));
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode json(String text) throws Exception {
+        return new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(text.replace('\'', '"').replace("MASK", SecretMaskingService.MASK));
+    }
 }

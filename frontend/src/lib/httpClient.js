@@ -11,6 +11,14 @@ export class HttpError extends Error {
   }
 }
 
+const sessionRejectedListeners = new Set();
+
+/** Calls the listener with the token whenever the API answers 401 to it. Returns an unsubscribe function. */
+export function onSessionRejected(listener) {
+  sessionRejectedListeners.add(listener);
+  return () => sessionRejectedListeners.delete(listener);
+}
+
 function buildUrl(path) {
   if (path.startsWith('http://') || path.startsWith('https://')) {
     return path;
@@ -101,6 +109,9 @@ export async function httpRequest(path, options = {}) {
   const payload = await parseResponseBody(response);
 
   if (!response.ok) {
+    if (response.status === 401 && resolvedToken) {
+      sessionRejectedListeners.forEach((listener) => listener(resolvedToken));
+    }
     const message = payload?.message ?? payload?.error ?? `Request failed with status ${response.status}`;
     throw new HttpError(response.status, message, payload);
   }

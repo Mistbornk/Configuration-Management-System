@@ -9,13 +9,13 @@ import java.util.List;
 import java.util.UUID;
 
 public interface ConfigurationService {
-    Configuration create(ConfigurationCreateRequest request);
+    Configuration create(ConfigurationCreateRequest request, UUID actorId);
 
     List<Configuration> findAll();
 
     Configuration findById(UUID id);
 
-    Configuration createTemplate(TemplateCreateRequest request);
+    Configuration createTemplate(TemplateCreateRequest request, UUID actorId);
 
     List<Configuration> findTemplates();
 

@@ -9,11 +9,6 @@ const ROLE_DEFS = [
   ['Admin', 'Manage users, roles, and secret visibility'],
 ];
 
-const PERMISSION_AUDIT = [
-  { title: 'nina_platform granted Approver', meta: 'Target: sarah_arch • 2026-04-19 11:04' },
-  { title: 'Secret access downgraded to Masked', meta: 'Target: alex_devops • 2026-04-18 16:20' },
-];
-
 function normalizeRoleSelections(roleSelections) {
   return roleSelections
     .filter((selection) => Boolean(selection.role))
@@ -181,7 +176,7 @@ export function Admin({
     <div className="space-y-6">
       <SectionHeader
         title="Admin / Access Control"
-        description="Manage user roles, scoped permissions, secret visibility, and audit visibility."
+        description="Manage user roles, scoped permissions, and secret visibility."
       />
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
@@ -208,7 +203,6 @@ export function Admin({
                   <th className="px-5 py-4 font-semibold">Role</th>
                   <th className="px-5 py-4 font-semibold">Access Scope</th>
                   <th className="px-5 py-4 font-semibold">Secrets</th>
-                  <th className="px-5 py-4 font-semibold">Audit Visibility</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -233,9 +227,6 @@ export function Admin({
                         <Badge variant={hasAdminRole ? 'red' : 'neutral'}>
                           {hasAdminRole ? 'Full' : 'Masked'}
                         </Badge>
-                      </td>
-                      <td className="px-5 py-4">
-                        <Badge variant="green">Enabled</Badge>
                       </td>
                     </tr>
                   );
@@ -279,18 +270,6 @@ export function Admin({
                 <div key={role} className="p-3 rounded-lg border border-slate-100 bg-slate-50">
                   <p className="font-semibold text-slate-900">{role}</p>
                   <p className="text-xs text-slate-500 mt-1">{desc}</p>
-                </div>
-              ))}
-            </div>
-          </Card>
-
-          <Card className="p-6">
-            <h3 className="font-bold text-slate-900 mb-4">Permission Change Audit</h3>
-            <div className="space-y-3 text-sm">
-              {PERMISSION_AUDIT.map((entry) => (
-                <div key={entry.title} className="p-3 rounded-lg border border-slate-100">
-                  <p className="font-semibold text-slate-900">{entry.title}</p>
-                  <p className="text-xs text-slate-500 mt-1">{entry.meta}</p>
                 </div>
               ))}
             </div>

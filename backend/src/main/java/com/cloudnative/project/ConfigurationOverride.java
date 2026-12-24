@@ -17,6 +17,9 @@ import java.util.UUID;
 @Entity
 @Table(name = "configuration_overrides")
 public class ConfigurationOverride {
+    @jakarta.persistence.Version
+    @Column(name = "lock_version", nullable = false)
+    private long lockVersion;
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;

@@ -11,6 +11,7 @@ import java.util.UUID;
 public record ProjectConfigSectionResponse(
         UUID templateId,
         String templateName,
+        Integer version,
         TemplateTypeResponse templateType,
         ConfigurationFormat format,
         ConfigurationStatus status,

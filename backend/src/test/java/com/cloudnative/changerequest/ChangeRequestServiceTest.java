@@ -143,7 +143,7 @@ class ChangeRequestServiceTest {
     @Test
     void rejectPreventsNonAdminApproverFromReviewingOwnRequest() {
         ChangeRequest request = overrideRequest();
-        when(changeRequestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+        when(changeRequestRepository.findLockedById(REQUEST_ID)).thenReturn(Optional.of(request));
         when(userRoleAssignmentRepository.existsByUserIdAndRole(REQUESTER_ID, UserRole.admin)).thenReturn(false);
         when(userRoleAssignmentRepository.existsByUserIdAndRole(REQUESTER_ID, UserRole.approver)).thenReturn(true);
 
@@ -156,7 +156,9 @@ class ChangeRequestServiceTest {
 
     @Test
     void approveTemplateRequestAppliesUpdateAndReturnsAppliedDiff() {
+        when(configurationRepository.findLockedById(TEMPLATE_ID)).thenReturn(Optional.of(template()));
         ChangeRequest request = templateUpdateRequest();
+        when(changeRequestRepository.findLockedById(REQUEST_ID)).thenReturn(Optional.of(request));
         ChangeSession session = new ChangeSession(
                 ChangeSessionType.cr,
                 REQUESTER_ID,
@@ -201,6 +203,7 @@ class ChangeRequestServiceTest {
                 userRoleAssignmentRepository,
                 scopeRepository,
                 projectRepository,
+                org.mockito.Mockito.mock(com.cloudnative.project.ProjectCompositionService.class),
                 objectMapper
         );
     }
@@ -223,6 +226,7 @@ class ChangeRequestServiceTest {
     private ChangeRequest templateUpdateRequest() {
         var payload = objectMapper.createObjectNode();
         payload.put("action", "update");
+        payload.put("baseVersion", 1);
         var template = payload.putObject("template");
         template.put("name", "login-prod.json");
         template.put("format", ConfigurationFormat.json.name());

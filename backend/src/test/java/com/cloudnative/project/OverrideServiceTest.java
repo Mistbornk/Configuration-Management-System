@@ -102,6 +102,7 @@ class OverrideServiceTest {
 
     @Test
     void applyChangeUpdatesExistingOverrideAndRecordsHistory() {
+        when(scopeRepository.findLockedById(SCOPE_ID)).thenReturn(Optional.of(new com.cloudnative.identity.role.Scope(PROJECT_ID)));
         JsonNode before = objectMapper.createObjectNode().put("timeout", 30);
         JsonNode after = objectMapper.createObjectNode().put("timeout", 60);
         ConfigurationOverride override = new ConfigurationOverride(
@@ -147,6 +148,7 @@ class OverrideServiceTest {
 
     @Test
     void applyChangeCreatesNewOverrideWhenMissing() {
+        when(scopeRepository.findLockedById(SCOPE_ID)).thenReturn(Optional.of(new com.cloudnative.identity.role.Scope(PROJECT_ID)));
         JsonNode value = objectMapper.createObjectNode().put("pool", 10);
 
         when(scopeRepository.existsByIdAndProjectId(SCOPE_ID, PROJECT_ID)).thenReturn(true);
@@ -188,6 +190,7 @@ class OverrideServiceTest {
 
     @Test
     void applyChangeMarksExistingOverrideDeletedAndRecordsHistory() {
+        when(scopeRepository.findLockedById(SCOPE_ID)).thenReturn(Optional.of(new com.cloudnative.identity.role.Scope(PROJECT_ID)));
         JsonNode before = objectMapper.createObjectNode().put("enabled", true);
         ConfigurationOverride override = new ConfigurationOverride(
                 PROJECT_ID,

@@ -17,6 +17,9 @@ ENV SERVER_PORT=8080
 
 COPY --from=build /app/target/cloud-native-backend-0.0.1-SNAPSHOT.jar app.jar
 
+RUN useradd --system --no-create-home --shell /usr/sbin/nologin app
+USER app
+
 EXPOSE 8080
 
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

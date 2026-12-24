@@ -24,7 +24,6 @@ import com.cloudnative.project.dto.ProjectScopeConfigResponse;
 import com.cloudnative.project.dto.ProjectScopeResponse;
 import com.cloudnative.project.dto.ProjectCloneRequest;
 import com.cloudnative.project.dto.ProjectScopeCreateRequest;
-import com.cloudnative.project.dto.ProjectTemplateSelectionRequest;
 import com.cloudnative.project.dto.ProjectTemplateSelectionResponse;
 import com.cloudnative.project.dto.ProjectUpdateRequest;
 import com.cloudnative.project.dto.OverrideResponse;
@@ -105,7 +104,7 @@ public class ProjectCompositionService {
         Scope scope = scopeRepository.findByIdAndProjectIdWithSiteAndEnvironment(scopeId, projectId)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Project scope not found"));
 
-        List<ProjectConfigurationSource> sources = sourceRepository.findByScopeIdAndEnabledTrueOrderByPriorityAsc(scopeId);
+        List<ProjectConfigurationSource> sources = effectiveSources(projectId, scopeId);
         List<UUID> templateIds = sources.stream()
                 .map(ProjectConfigurationSource::getTemplateConfigId)
                 .toList();
@@ -153,7 +152,13 @@ public class ProjectCompositionService {
                        COALESCE(override_counts.override_count, 0) AS override_count
                 FROM project_configuration_sources pcs
                 JOIN projects p ON p.id = pcs.project_id
-                JOIN scopes s ON s.id = pcs.scope_id
+                JOIN scopes source_scope ON source_scope.id = pcs.scope_id
+                JOIN scopes s ON s.project_id = pcs.project_id
+                    AND (s.id = pcs.scope_id
+                        OR (source_scope.site_id IS NULL AND source_scope.environment_id IS NULL
+                            AND NOT EXISTS (
+                                SELECT 1 FROM project_configuration_sources own
+                                WHERE own.scope_id = s.id AND own.enabled = true)))
                 LEFT JOIN sites site ON site.id = s.site_id
                 LEFT JOIN environments env ON env.id = s.environment_id
                 LEFT JOIN (
@@ -162,7 +167,7 @@ public class ProjectCompositionService {
                     WHERE is_deleted = false
                     GROUP BY project_id, scope_id, template_config_id
                 ) override_counts ON override_counts.project_id = pcs.project_id
-                    AND override_counts.scope_id = pcs.scope_id
+                    AND override_counts.scope_id = s.id
                     AND override_counts.template_config_id = pcs.template_config_id
                 WHERE pcs.template_config_id = ?
                   AND pcs.enabled = true
@@ -266,8 +271,7 @@ public class ProjectCompositionService {
             if (sourceScope.getId().equals(pickedSourceScope.getId())) {
                 templateIds = request.templateSelections();
             } else {
-                templateIds = sourceRepository.findByScopeIdAndEnabledTrueOrderByPriorityAsc(sourceScope.getId())
-                        .stream()
+                templateIds = effectiveSources(sourceProjectId, sourceScope.getId()).stream()
                         .map(ProjectConfigurationSource::getTemplateConfigId)
                         .toList();
             }
@@ -307,6 +311,10 @@ public class ProjectCompositionService {
             throw new ResponseStatusException(BAD_REQUEST, "Default project scope cannot be removed");
         }
 
+        rejectWhenHistoryExists("scope_id", scopeId, "Scope");
+        jdbcTemplate.update("DELETE FROM rendered_configs WHERE scope_id = ?", scopeId);
+        jdbcTemplate.update("DELETE FROM configuration_overrides WHERE scope_id = ?", scopeId);
+        jdbcTemplate.update("DELETE FROM user_roles WHERE scope_id = ?", scopeId);
         sourceRepository.deleteByScopeId(scopeId);
         scopeRepository.delete(scope);
         return toResponse(project);
@@ -316,6 +324,7 @@ public class ProjectCompositionService {
     public void delete(UUID projectId) {
         Project project = findProject(projectId);
 
+        rejectWhenHistoryExists("project_id", projectId, "Project");
         jdbcTemplate.update("DELETE FROM rendered_configs WHERE project_id = ?", projectId);
         jdbcTemplate.update("DELETE FROM configuration_overrides WHERE project_id = ?", projectId);
         jdbcTemplate.update("DELETE FROM user_roles WHERE project_id = ?", projectId);
@@ -324,13 +333,58 @@ public class ProjectCompositionService {
         projectRepository.delete(project);
     }
 
+    /** The templates of the default scope, which scopes without their own selections inherit. */
+    @Transactional(readOnly = true)
+    public List<UUID> findDefaultTemplateIds(UUID projectId) {
+        findProject(projectId);
+        return scopeRepository.findFirstByProjectIdAndSiteIsNullAndEnvironmentIsNull(projectId)
+                .map(scope -> sourceRepository.findByScopeIdAndEnabledTrueOrderByPriorityAsc(scope.getId()).stream()
+                        .map(ProjectConfigurationSource::getTemplateConfigId)
+                        .toList())
+                .orElse(List.of());
+    }
+
+    /** Same as {@link #findDefaultTemplateIds}, keeping others from changing them until the transaction ends. */
     @Transactional
-    public ProjectResponse updateTemplates(UUID projectId, ProjectTemplateSelectionRequest request) {
-        Project project = findProject(projectId);
+    public List<UUID> findDefaultTemplateIdsForUpdate(UUID projectId) {
+        scopeRepository.findFirstByProjectIdAndSiteIsNullAndEnvironmentIsNull(projectId)
+                .ifPresent(scope -> scopeRepository.findLockedById(scope.getId()));
+        return findDefaultTemplateIds(projectId);
+    }
+
+    /** Applies an approved selection. Only change requests call this; there is no direct way to change it. */
+    @Transactional
+    public void applyDefaultTemplates(UUID projectId, List<UUID> templateIds) {
+        findProject(projectId);
         Scope defaultScope = scopeRepository.findFirstByProjectIdAndSiteIsNullAndEnvironmentIsNull(projectId)
                 .orElseGet(() -> scopeRepository.save(new Scope(projectId)));
-        replaceTemplateSelections(projectId, defaultScope.getId(), request.templateSelections());
-        return toResponse(project);
+        replaceTemplateSelections(projectId, defaultScope.getId(), templateIds);
+    }
+
+    /** Change requests and override history are audit records, so what they refer to must stay. */
+    private void rejectWhenHistoryExists(String column, UUID id, String label) {
+        Boolean referenced = jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM change_requests WHERE " + column + " = ?) "
+                        + "OR EXISTS (SELECT 1 FROM configuration_override_history WHERE " + column + " = ?)",
+                Boolean.class, id, id);
+        if (Boolean.TRUE.equals(referenced)) {
+            throw new ResponseStatusException(CONFLICT,
+                    label + " has change requests or version history and cannot be deleted");
+        }
+    }
+
+    /** A scope without its own selections inherits those of the project's default scope. */
+    private List<ProjectConfigurationSource> effectiveSources(UUID projectId, UUID scopeId) {
+        List<ProjectConfigurationSource> own =
+                sourceRepository.findByScopeIdAndEnabledTrueOrderByPriorityAsc(scopeId);
+        if (!own.isEmpty()) {
+            return own;
+        }
+        return scopeRepository.findFirstByProjectIdAndSiteIsNullAndEnvironmentIsNull(projectId)
+                .filter(defaultScope -> !defaultScope.getId().equals(scopeId))
+                .map(defaultScope -> sourceRepository
+                        .findByScopeIdAndEnabledTrueOrderByPriorityAsc(defaultScope.getId()))
+                .orElse(own);
     }
 
     private Project findProject(UUID id) {
@@ -349,7 +403,7 @@ public class ProjectCompositionService {
         sourceRepository.saveAll(sources);
     }
 
-    private List<Configuration> validateTemplateSelections(List<UUID> templateSelectionIds) {
+    public List<Configuration> validateTemplateSelections(List<UUID> templateSelectionIds) {
         if (templateSelectionIds == null || templateSelectionIds.isEmpty()) {
             return List.of();
         }
@@ -368,7 +422,7 @@ public class ProjectCompositionService {
         Set<UUID> seenTypeIds = new HashSet<>();
         for (UUID templateId : templateSelectionIds) {
             Configuration template = foundTemplates.get(templateId);
-            if (template == null || template.getKind() != ConfigurationKind.template) {
+            if (template == null || template.getKind() != ConfigurationKind.template || template.isDeleted()) {
                 throw new ResponseStatusException(BAD_REQUEST, "templateSelections contains an invalid template id");
             }
 
@@ -427,8 +481,18 @@ public class ProjectCompositionService {
                 .map(TemplateTypeResponse::from)
                 .toList();
 
-        List<ProjectScopeResponse> scopes = scopeRepository.findByProjectIdWithSiteAndEnvironment(project.getId()).stream()
-                .map(scope -> ProjectScopeResponse.from(scope, sourceRepository.countByScopeIdAndEnabledTrue(scope.getId())))
+        List<Scope> projectScopes = scopeRepository.findByProjectIdWithSiteAndEnvironment(project.getId());
+        Map<UUID, List<UUID>> templateIdsByScope = sources.stream().collect(Collectors.groupingBy(
+                ProjectConfigurationSource::getScopeId,
+                Collectors.mapping(ProjectConfigurationSource::getTemplateConfigId, Collectors.toList())));
+        List<UUID> defaultTemplateIds = projectScopes.stream()
+                .filter(scope -> scope.getSite() == null && scope.getEnvironment() == null)
+                .findFirst()
+                .map(scope -> templateIdsByScope.getOrDefault(scope.getId(), List.of()))
+                .orElse(List.of());
+        List<ProjectScopeResponse> scopes = projectScopes.stream()
+                .map(scope -> ProjectScopeResponse.from(scope,
+                        templateIdsByScope.getOrDefault(scope.getId(), defaultTemplateIds).size()))
                 .toList();
 
         return new ProjectResponse(
@@ -437,6 +501,7 @@ public class ProjectCompositionService {
                 project.getProjectName(),
                 project.getCreatedAt(),
                 selections,
+                defaultTemplateIds,
                 missingTypes,
                 scopes
         );
@@ -461,6 +526,7 @@ public class ProjectCompositionService {
         return new ProjectConfigSectionResponse(
                 template.getId(),
                 template.getName(),
+                template.getVersion(),
                 TemplateTypeResponse.from(template.getTemplateType()),
                 template.getFormat(),
                 template.getStatus(),

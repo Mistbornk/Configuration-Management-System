@@ -73,7 +73,9 @@ public class AuthController {
             throw new ResponseStatusException(UNAUTHORIZED, "missing authentication");
         }
 
-        return authService.roleOptions();
+        var profile = authService.findCurrentUser(authenticatedUser.userId());
+        boolean admin = profile.roles().stream().anyMatch(role -> role.role() == com.cloudnative.identity.role.UserRole.admin);
+        return admin ? authService.roleOptions() : new RoleOptionsResponse(List.of(), List.of(), List.of());
     }
 
     @GetMapping("/admin/users")

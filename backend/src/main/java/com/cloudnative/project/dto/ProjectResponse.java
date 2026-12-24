@@ -12,6 +12,8 @@ public record ProjectResponse(
         String projectName,
         LocalDateTime createdAt,
         List<ProjectTemplateSelectionResponse> templates,
+        /** Selections of the default scope, which scopes without their own selections inherit. */
+        List<UUID> defaultTemplateIds,
         List<TemplateTypeResponse> missingTemplateTypes,
         List<ProjectScopeResponse> scopes
 ) {

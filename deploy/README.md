@@ -5,7 +5,10 @@ configuration management platform. It focuses on infrastructure concerns:
 traffic routing, load balancing, service health, deployment boundaries, and
 future production extensions.
 
-## Target Topology
+## Future Deployment Topology
+
+The following is a deployment target. Object storage, queues, workers, managed
+database provisioning, and TLS termination are not implemented by this repository.
 
 ```text
 Users
@@ -18,12 +21,12 @@ Users
           -> Queue / Worker, later
 ```
 
-The application code remains a modular full-stack system:
+The implemented application is a modular monolith with a separate React frontend:
 
 ```text
 React + Vite frontend
-Spring Boot backend
-PostgreSQL / Neon database
+Spring Boot backend (one application, replicated as a whole)
+PostgreSQL database
 Flyway migrations
 GitHub Actions CI
 ```
@@ -86,8 +89,8 @@ The backend exposes:
 GET /api/health
 ```
 
-Use it for platform health probes, uptime monitoring, and load balancer target
-checks.
+This endpoint checks API liveness only. Use `/actuator/health/readiness` for
+database-aware readiness; the production-like Compose backend health check does so.
 
 ## Production-Like Compose Stack
 
@@ -103,7 +106,9 @@ It runs:
 - frontend static container
 - scalable backend API replicas
 - PostgreSQL
-- health checks for each service
+- application and monitoring health checks
+- Prometheus and Grafana
+- PostgreSQL exporter, cAdvisor, and Nginx exporter
 
 Start it with:
 
@@ -129,8 +134,9 @@ It runs:
 - Nginx load balancer
 - multiple backend replicas
 - PostgreSQL
-- Redis
-- RabbitMQ
+
+This is an API-only demo; it has no frontend container. Redis and RabbitMQ are
+not application dependencies. Cache and queue integration remain future work.
 
 Start it with:
 
@@ -225,11 +231,15 @@ JWT_EXPIRATION_SECONDS=3600
 CORS_ALLOWED_ORIGINS=https://your-frontend-domain
 ```
 
-Frontend production deployments should set:
+For a separately hosted API, set the frontend variable before building the assets:
 
 ```text
 VITE_API_BASE_URL=https://your-api-domain
 ```
+
+The production-like Compose frontend build sets this to an empty string for
+same-origin `/api/*` requests. Changing the container runtime environment does
+not change an already-built Vite bundle.
 
 Do not expose database credentials to the frontend.
 

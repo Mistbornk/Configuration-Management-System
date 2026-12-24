@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { RoleSelectionForm } from './RoleSelectionForm.jsx';
 
 function getErrorMessage(error) {
   if (error?.message) {
@@ -9,36 +8,6 @@ function getErrorMessage(error) {
   return 'Registration failed. Please try again.';
 }
 
-function normalizeRoleSelections(roleSelections) {
-  return roleSelections
-    .filter((selection) => Boolean(selection.role))
-    .map((selection) => {
-      const projectId = selection.projectId.trim();
-      const scopeId = selection.scopeId.trim();
-
-      return {
-        role: selection.role,
-        projectId: projectId ? projectId : null,
-        scopeId: scopeId ? scopeId : null,
-      };
-    });
-}
-
-function validateRoleSelections(roleSelections) {
-  const dedupe = new Set();
-
-  for (const selection of roleSelections) {
-    const key = `${selection.role}:${selection.projectId ?? ''}:${selection.scopeId ?? ''}`;
-    if (dedupe.has(key)) {
-      return 'Duplicate role selections are not allowed.';
-    }
-
-    dedupe.add(key);
-  }
-
-  return '';
-}
-
 export function RegisterForm({ onSubmit }) {
   const [form, setForm] = useState({
     username: '',
@@ -46,7 +15,6 @@ export function RegisterForm({ onSubmit }) {
     roleSelections: [],
   });
   const [error, setError] = useState('');
-  const [roleError, setRoleError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleChange = (field) => (event) => {
@@ -59,7 +27,6 @@ export function RegisterForm({ onSubmit }) {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError('');
-    setRoleError('');
 
     if (!form.username.trim() || !form.password) {
       setError('Username and password are required.');
@@ -71,19 +38,12 @@ export function RegisterForm({ onSubmit }) {
       return;
     }
 
-    const normalizedSelections = normalizeRoleSelections(form.roleSelections);
-    const roleValidationMessage = validateRoleSelections(normalizedSelections);
-    if (roleValidationMessage) {
-      setRoleError(roleValidationMessage);
-      return;
-    }
-
     setIsSubmitting(true);
     try {
       await onSubmit({
         username: form.username.trim(),
         password: form.password,
-        roleSelections: normalizedSelections,
+        roleSelections: [],
       });
     } catch (submitError) {
       setError(getErrorMessage(submitError));
@@ -124,15 +84,7 @@ export function RegisterForm({ onSubmit }) {
         />
       </div>
 
-      <RoleSelectionForm
-        value={form.roleSelections}
-        onChange={(nextSelections) => setForm((previous) => ({ ...previous, roleSelections: nextSelections }))}
-        errorMessage={roleError}
-      />
-
-      <p className="text-xs text-slate-500">
-        Project/Scope are optional. Leaving both blank means this role applies to all projects.
-      </p>
+      <p className="text-xs text-slate-500">New accounts receive reader access. Roles are managed by an administrator.</p>
 
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
 
